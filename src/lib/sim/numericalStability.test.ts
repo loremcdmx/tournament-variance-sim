@@ -15,6 +15,7 @@ import {
   scanPathChords,
 } from "./pathChords";
 import { mulberry32 } from "./rng";
+import type { CompiledSchedule } from "./engineTypes";
 import type { SimulationInput, TournamentRow } from "./types";
 
 describe("numerical stability of variance and convergence estimators", () => {
@@ -151,5 +152,31 @@ describe("compile and chord-scan fast paths preserve exact invariants", () => {
     scanPathChords(path, 0, K1, cSkip, sSkip, false);
     expect(sSkip.longestChord).toBe(sFull.longestChord);
     expect(Array.from(cSkip)).toEqual(Array.from(cFull));
+  });
+
+  it("getPayoutTable returns isolated copies so caller mutation cannot poison the cache", () => {
+    const first = getPayoutTable("mtt-standard", 500);
+    const expected0 = first[0];
+    first[0] = 999;
+    const second = getPayoutTable("mtt-standard", 500);
+    expect(second[0]).toBe(expected0);
+  });
+
+  it("buildRowDecomposition propagates NaN instead of masking it via min === max", () => {
+    const compiled = {
+      rowIds: ["r1"],
+      rowLabels: ["Row 1"],
+      rowCounts: [1],
+      rowBuyIns: [10],
+    } as unknown as CompiledSchedule;
+    const rows = buildRowDecomposition(
+      Float64Array.from([10, Number.NaN]),
+      new Float64Array(2),
+      2,
+      1,
+      compiled,
+    );
+    expect(rows[0].mean).toBeNaN();
+    expect(rows[0].stdDev).toBeNaN();
   });
 });

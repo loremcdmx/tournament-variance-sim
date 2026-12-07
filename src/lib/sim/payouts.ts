@@ -22,14 +22,14 @@ export function getPayoutTable(
   if (cacheable) {
     const key = `${structure}|${players}`;
     const hit = payoutTableCache.get(key);
-    if (hit !== undefined) return hit;
+    if (hit !== undefined) return hit.slice();
     const computed = computePayoutTable(structure, players, custom);
     if (payoutTableCache.size >= PAYOUT_CACHE_LIMIT) {
       const oldest = payoutTableCache.keys().next().value;
       if (oldest !== undefined) payoutTableCache.delete(oldest);
     }
     payoutTableCache.set(key, computed);
-    return computed;
+    return computed.slice();
   }
   return computePayoutTable(structure, players, custom);
 }

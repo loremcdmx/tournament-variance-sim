@@ -32,8 +32,11 @@ export function buildRowDecomposition(
       rowBountySums[r] += rowBountyProfits[base + r];
     }
   }
+  const isConstant = new Uint8Array(numRows);
   for (let r = 0; r < numRows; r++) {
-    rowMeans[r] = S > 0 && rowMins[r] === rowMaxs[r] ? rowMins[r] : rowMeans[r] / S;
+    const constant = S > 0 && Number.isFinite(rowMeans[r]) && rowMins[r] === rowMaxs[r];
+    isConstant[r] = constant ? 1 : 0;
+    rowMeans[r] = constant ? rowMins[r] : rowMeans[r] / S;
   }
   if (S > 1) {
     for (let s = 0; s < S; s++) {
@@ -45,7 +48,7 @@ export function buildRowDecomposition(
     }
     const inv = 1 / (S - 1);
     for (let r = 0; r < numRows; r++) {
-      rowVariances[r] = rowMins[r] === rowMaxs[r] ? 0 : rowVariances[r] * inv;
+      rowVariances[r] = isConstant[r] ? 0 : rowVariances[r] * inv;
     }
   }
   const totalRowVarSum = rowVariances.reduce((a, b) => a + b, 0) || 1;

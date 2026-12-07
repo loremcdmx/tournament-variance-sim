@@ -115,9 +115,10 @@ export function buildEnvelopes(
       if (acc[c] !== acc[c]) {
         const col = block.subarray(offset, offset + envS).sort();
         for (let r = 0; r < ranks.length; r++) quantiles[r][j] = col[ranks[r]];
-      } else if (colMin[c] === colMax[c] && (colMin[c] !== 0 || j === 0)) {
-        // Constant column (notably j === 0 where every path starts at +0):
-        // every quantile equals that single value with zero selection work.
+      } else if (colMin[c] === colMax[c] && colMin[c] !== 0) {
+        // Constant non-zero column: every quantile equals that single value
+        // with zero selection work (zeros go through selectSortedRanks so -0
+        // vs +0 ordering stays bit-identical to typed-array sort).
         const v = colMin[c];
         for (let r = 0; r < ranks.length; r++) quantiles[r][j] = v;
       } else {
