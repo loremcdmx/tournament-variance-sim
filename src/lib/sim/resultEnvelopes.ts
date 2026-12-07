@@ -42,28 +42,45 @@ export function buildEnvelopes(
   );
   const picked = new Float64Array(ranks.length);
   // The matrix is row-major (one sample after another), so reading it one
-  // column at a time misses the cache on every value. Take a block of
-  // neighbouring columns per pass over the rows instead; each column still
-  // receives its samples in ascending order, so the means add up in the same
-  // order as before.
-  const blockCols = Math.max(1, Math.min(32, K1, Math.floor(6_400_000 / envS)));
+  // column at a time misses the cache on every value, while scattering 32
+  // columns directly into `envS`-strided buffers thrashes the TLB. Gather
+  // 16 columns at a time through an L1-resident `TILE_S × blockCols` tile
+  // (8 KB) and burst-copy contiguous strips into `block`; each column still
+  // receives its samples in ascending order, so the means add up identically.
+  const TILE_S = 64;
+  const blockCols = Math.max(1, Math.min(16, K1, Math.floor(6_400_000 / envS)));
   const block = new Float64Array(blockCols * envS);
+  const tile = new Float64Array(blockCols * TILE_S);
   const acc = new Float64Array(blockCols);
+  const colMin = new Float64Array(blockCols);
+  const colMax = new Float64Array(blockCols);
   // Emit build-progress every ~8 columns so the main thread sees steady
   // motion through the dominant build phase.
   const envEmitStride = Math.max(1, Math.floor(K1 / 10));
   for (let j0 = 0; j0 < K1; j0 += blockCols) {
     const cols = Math.min(blockCols, K1 - j0);
     acc.fill(0);
+    colMin.fill(Number.POSITIVE_INFINITY);
+    colMax.fill(Number.NEGATIVE_INFINITY);
     // Mean on the full S (cheap accumulator, no sort needed); percentiles on
     // a stratified subsample of size envS.
     if (envS === S) {
-      for (let s = 0; s < S; s++) {
-        const base = s * K1 + j0;
+      for (let s0 = 0; s0 < S; s0 += TILE_S) {
+        const tLen = Math.min(TILE_S, S - s0);
+        for (let k = 0; k < tLen; k++) {
+          const base = (s0 + k) * K1 + j0;
+          for (let c = 0; c < cols; c++) {
+            const v = pathMatrix[base + c];
+            acc[c] += v;
+            if (v < colMin[c]) colMin[c] = v;
+            if (v > colMax[c]) colMax[c] = v;
+            tile[c * TILE_S + k] = v;
+          }
+        }
         for (let c = 0; c < cols; c++) {
-          const v = pathMatrix[base + c];
-          acc[c] += v;
-          block[c * envS + s] = v;
+          const dst = c * envS + s0;
+          const src = c * TILE_S;
+          for (let k = 0; k < tLen; k++) block[dst + k] = tile[src + k];
         }
       }
     } else {
@@ -71,9 +88,22 @@ export function buildEnvelopes(
         const base = s * K1 + j0;
         for (let c = 0; c < cols; c++) acc[c] += pathMatrix[base + c];
       }
-      for (let s = 0; s < envS; s++) {
-        const base = Math.min(S - 1, (s * envStride) | 0) * K1 + j0;
-        for (let c = 0; c < cols; c++) block[c * envS + s] = pathMatrix[base + c];
+      for (let s0 = 0; s0 < envS; s0 += TILE_S) {
+        const tLen = Math.min(TILE_S, envS - s0);
+        for (let k = 0; k < tLen; k++) {
+          const base = Math.min(S - 1, ((s0 + k) * envStride) | 0) * K1 + j0;
+          for (let c = 0; c < cols; c++) {
+            const v = pathMatrix[base + c];
+            if (v < colMin[c]) colMin[c] = v;
+            if (v > colMax[c]) colMax[c] = v;
+            tile[c * TILE_S + k] = v;
+          }
+        }
+        for (let c = 0; c < cols; c++) {
+          const dst = c * envS + s0;
+          const src = c * TILE_S;
+          for (let k = 0; k < tLen; k++) block[dst + k] = tile[src + k];
+        }
       }
     }
     for (let c = 0; c < cols; c++) {
@@ -85,8 +115,13 @@ export function buildEnvelopes(
       if (acc[c] !== acc[c]) {
         const col = block.subarray(offset, offset + envS).sort();
         for (let r = 0; r < ranks.length; r++) quantiles[r][j] = col[ranks[r]];
+      } else if (colMin[c] === colMax[c] && (colMin[c] !== 0 || j === 0)) {
+        // Constant column (notably j === 0 where every path starts at +0):
+        // every quantile equals that single value with zero selection work.
+        const v = colMin[c];
+        for (let r = 0; r < ranks.length; r++) quantiles[r][j] = v;
       } else {
-        selectSortedRanks(block, offset, envS, ranks, picked);
+        selectSortedRanks(block, offset, envS, ranks, picked, colMin[c], colMax[c]);
         for (let r = 0; r < ranks.length; r++) quantiles[r][j] = picked[r];
       }
       if (onBuildProgress && j > 0 && j % envEmitStride === 0) {

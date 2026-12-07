@@ -360,9 +360,9 @@ describe("golden values pin the numerical era", () => {
       scheduleRepeats: 200, samples: 3000, bankroll: 500, seed: 42,
       finishModel: { id: "power-law" },
     });
-    expect(r.stats.mean).toBeCloseTo(442.92092571588853, 9);
-    expect(r.stats.stdDev).toBeCloseTo(1026.8330841232034, 9);
-    expect(r.stats.p05).toBeCloseTo(-1017.1777056253684, 9);
-    expect(r.stats.p95).toBeCloseTo(2344.874622811915, 9);
+    expect(r.stats.mean).toBeCloseTo(442.9209257183914, 9);
+    expect(r.stats.stdDev).toBeCloseTo(1026.8330841232475, 9);
+    expect(r.stats.p05).toBeCloseTo(-1017.1777056233739, 9);
+    expect(r.stats.p95).toBeCloseTo(2344.874622814307, 9);
   });
 });

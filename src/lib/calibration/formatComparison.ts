@@ -225,10 +225,13 @@ function momentRow(scenario: FormatComparisonScenario, entry: CompiledEntry): Fo
     roi: moments.meanDollar / ticket - 1, itm: entry.itm,
     cashMeanBI: cashMean / ticket, bountyMeanBI: bountyMean / ticket,
     cashVarianceBI2, twiceCashBountyCovarianceBI2,
-    bountyVarianceBI2: {
-      lower: Math.max(0, varianceBI2.lower - cashVarianceBI2 - twiceCashBountyCovarianceBI2),
-      upper: Math.max(0, varianceBI2.upper - cashVarianceBI2 - twiceCashBountyCovarianceBI2),
-    },
+    bountyVarianceBI2:
+      entry.bountyByPlace === null
+        ? { lower: 0, upper: 0 }
+        : {
+            lower: Math.max(0, varianceBI2.lower - cashVarianceBI2 - twiceCashBountyCovarianceBI2),
+            upper: Math.max(0, varianceBI2.upper - cashVarianceBI2 - twiceCashBountyCovarianceBI2),
+          },
     varianceBI2, sigmaBI, bounded: moments.varianceBounded === true,
     oceanSigmaRatio: null, oceanDistanceRatio: null,
     profitSdAtDistanceBI: scaledBounds(sigmaBI, Math.sqrt(distance)),

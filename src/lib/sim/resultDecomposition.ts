@@ -13,30 +13,40 @@ export function buildRowDecomposition(
   numRows: number,
   compiled: CompiledSchedule,
 ): RowDecomposition[] {
-  // Single sequential pass over rowProfits (row-major by sample): accumulate
-  // ΣX and ΣX² per row, then compute mean/variance via E[X²]−E[X]². Replaces
-  // two stride-numRows column scans, better cache behavior for numRows>2.
+  // Two-pass centered variance over rowProfits (row-major by sample): avoids
+  // catastrophic cancellation of ΣX² − S·m² on high-mean / low-variance or
+  // constant rows, and pins constant rows to exact mean and zero variance.
   const decomposition: RowDecomposition[] = new Array(numRows);
   const rowMeans = new Float64Array(numRows);
+  const rowMins = new Float64Array(numRows).fill(Number.POSITIVE_INFINITY);
+  const rowMaxs = new Float64Array(numRows).fill(Number.NEGATIVE_INFINITY);
   const rowVariances = new Float64Array(numRows);
-  const rowSumSq = new Float64Array(numRows);
   const rowBountySums = new Float64Array(numRows);
   for (let s = 0; s < S; s++) {
     const base = s * numRows;
     for (let r = 0; r < numRows; r++) {
       const v = rowProfits[base + r];
       rowMeans[r] += v;
-      rowSumSq[r] += v * v;
+      if (v < rowMins[r]) rowMins[r] = v;
+      if (v > rowMaxs[r]) rowMaxs[r] = v;
       rowBountySums[r] += rowBountyProfits[base + r];
     }
   }
   for (let r = 0; r < numRows; r++) {
-    const m = rowMeans[r] / S;
-    rowMeans[r] = m;
-    // Sample variance: (ΣX² − S·m²) / (S−1). Clamp at 0 for the all-equal
-    // degenerate case where floating-point cancellation can dip negative.
-    rowVariances[r] =
-      S > 1 ? Math.max(0, (rowSumSq[r] - S * m * m) / (S - 1)) : 0;
+    rowMeans[r] = S > 0 && rowMins[r] === rowMaxs[r] ? rowMins[r] : rowMeans[r] / S;
+  }
+  if (S > 1) {
+    for (let s = 0; s < S; s++) {
+      const base = s * numRows;
+      for (let r = 0; r < numRows; r++) {
+        const d = rowProfits[base + r] - rowMeans[r];
+        rowVariances[r] += d * d;
+      }
+    }
+    const inv = 1 / (S - 1);
+    for (let r = 0; r < numRows; r++) {
+      rowVariances[r] = rowMins[r] === rowMaxs[r] ? 0 : rowVariances[r] * inv;
+    }
   }
   const totalRowVarSum = rowVariances.reduce((a, b) => a + b, 0) || 1;
   for (let r = 0; r < numRows; r++) {

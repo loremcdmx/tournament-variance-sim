@@ -85,8 +85,14 @@ function selectRankRange(
   rLo: number,
   rHi: number,
   out: Float64Array,
+  boundLo: number,
+  boundHi: number,
 ): void {
   if (rLo > rHi) return;
+  if (boundLo === boundHi) {
+    for (let r = rLo; r <= rHi; r++) out[r] = boundLo;
+    return;
+  }
   const middle = (lo + hi) / 2;
   let m = rLo;
   for (let r = rLo + 1; r <= rHi; r++) {
@@ -99,8 +105,8 @@ function selectRankRange(
   while (below >= rLo && ranks[below] === k) out[below--] = v;
   let above = m + 1;
   while (above <= rHi && ranks[above] === k) out[above++] = v;
-  selectRankRange(values, offset, lo, k - 1, ranks, rLo, below, out);
-  selectRankRange(values, offset, k + 1, hi, ranks, above, rHi, out);
+  selectRankRange(values, offset, lo, k - 1, ranks, rLo, below, out, boundLo, v);
+  selectRankRange(values, offset, k + 1, hi, ranks, above, rHi, out, v, boundHi);
 }
 
 /**
@@ -114,10 +120,23 @@ export function selectSortedRanks(
   n: number,
   ranks: Int32Array,
   out: Float64Array,
+  knownMin = Number.NEGATIVE_INFINITY,
+  knownMax = Number.POSITIVE_INFINITY,
 ): void {
   const R = ranks.length;
   if (R === 0 || n === 0) return;
-  selectRankRange(values, offset, 0, n - 1, ranks, 0, R - 1, out);
+  selectRankRange(
+    values,
+    offset,
+    0,
+    n - 1,
+    ranks,
+    0,
+    R - 1,
+    out,
+    knownMin,
+    knownMax,
+  );
 
   // The sort puts every -0 before every +0; `<` sees them as equal.
   let zeroSeen = false;

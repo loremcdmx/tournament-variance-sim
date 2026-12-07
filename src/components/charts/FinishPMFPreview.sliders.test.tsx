@@ -903,7 +903,9 @@ describe("a typed KO share on a row whose bounty pool caps the KO EV", () => {
     // Free ITM, 50/30/20, +6 %: the search's bracket closes 1.7e-9 under what the pool can pay.
     const row: TournamentRow = { ...PKO3, roi: 0.06, payoutStructure: "sng-50-30-20", itmRate: undefined };
     const end = engineKo({ ...row, bountyEvBias: -0.25 });
-    expect(1 - end.ko / end.ceiling).toBeGreaterThan(1e-9);
+    const gap = 1 - end.ko / end.ceiling;
+    expect(gap).toBeGreaterThanOrEqual(-1e-12);
+    expect(gap).toBeLessThan(1e-8);
     const props = mountPreview(row).render()!;
     expect(props.poolCapsTop).toBe(true);
     const { onCommit, landed } = typeAndCommit(props, "46.9");

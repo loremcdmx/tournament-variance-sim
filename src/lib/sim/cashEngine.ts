@@ -536,8 +536,6 @@ export function simulateCashShard(
   const progressStep = Math.max(1, Math.floor(shardS / progressTicks));
   let nextProgressAt = progressStep;
 
-  const isSingleSegment = segCount === 1;
-  const lastSegIx = segCount - 1;
   // Preallocated 4-word xoshiro128** scratch state — zero per-sample closure
   // allocation and zero per-hand function call on the 98.9% Ziggurat fast path.
   const rngState = new Uint32Array(4);
@@ -572,14 +570,13 @@ export function simulateCashShard(
     let recoveryHand = -1;
     let longestBreakeven = 0;
     let belowPeakRun = 0;
-    let hitBelow = 0;
 
     let nextEnv = 0;
     if (envIdx[0] === 0) {
       envMatrix[localS] = 0;
       nextEnv = 1;
     }
-    let nextEnvHand = nextEnv < envK1 ? envIdx[nextEnv] : -1;
+    let nextEnvHand = nextEnv < envK1 ? envIdx[nextEnv] : H + 1;
 
     const hiSlot = s >= hiPrefixStart && s < hiPrefixEnd ? s - hiPrefixStart : -1;
     const hiBuf = hiSlot >= 0 ? hiResPaths[hiSlot] : scratchHiPath;
@@ -590,106 +587,105 @@ export function simulateCashShard(
       if (0 > hiResMax[0]) hiResMax[0] = 0;
       nextHi = 1;
     }
-    let nextHiHand = nextHi < hiK1 ? hiIdx[nextHi] : -1;
+    let nextHiHand = nextHi < hiK1 ? hiIdx[nextHi] : H + 1;
 
-    let segIx = 0;
-    let curRowIx = segRowArr[0];
-    let curDrift = driftArr[curRowIx];
-    let curSd = sdArr[curRowIx];
-    let curSegEnd = segEndArr[0];
+    // Walk segment-by-segment and chunk between checkpoints so the tight
+    // per-hand inner loop has zero segment-switch, checkpoint, or threshold
+    // branches (hitBelow follows directly from minBr <= negThreshold at end).
+    let hand = 0;
+    for (let segIx = 0; segIx < segCount; segIx++) {
+      const curRowIx = segRowArr[segIx];
+      const curDrift = driftArr[curRowIx];
+      const curSd = sdArr[curRowIx];
+      const segEnd = segEndArr[segIx];
+      while (hand < segEnd) {
+        let chunkEnd = segEnd;
+        if (nextHiHand < chunkEnd) chunkEnd = nextHiHand;
+        if (nextEnvHand < chunkEnd) chunkEnd = nextEnvHand;
+        for (let handIdx = hand + 1; handIdx <= chunkEnd; handIdx++) {
+          // Inlined xoshiro128** + Ziggurat fast path (~98.9% of hands).
+          const r = Math.imul(s1, 5);
+          const u32 = Math.imul((r << 7) | (r >>> 25), 9) >>> 0;
+          const t = s1 << 9;
+          s2 ^= s0;
+          s3 ^= s1;
+          s1 ^= s2;
+          s0 ^= s3;
+          s2 ^= t;
+          s3 = (s3 << 11) | (s3 >>> 21);
 
-    for (let i = 0; i < H; i++) {
-      // Inlined xoshiro128** + Ziggurat fast path (~98.9% of hands).
-      const r = Math.imul(s1, 5);
-      const u32 = Math.imul((r << 7) | (r >>> 25), 9) >>> 0;
-      const t = s1 << 9;
-      s2 ^= s0;
-      s3 ^= s1;
-      s1 ^= s2;
-      s0 ^= s3;
-      s2 ^= t;
-      s3 = (s3 << 11) | (s3 >>> 21);
+          const iz = u32 & 127;
+          const neg = (u32 & 128) !== 0;
+          const mag = u32 >>> 8;
+          let z: number;
+          if (mag < ZIG_KN[iz]) {
+            const x = (mag + 0.5) * ZIG_WN[iz];
+            z = neg ? -x : x;
+          } else {
+            rngState[0] = s0;
+            rngState[1] = s1;
+            rngState[2] = s2;
+            rngState[3] = s3;
+            z = zigguratSlowState(mag, iz, neg, rngState);
+            s0 = rngState[0] | 0;
+            s1 = rngState[1] | 0;
+            s2 = rngState[2] | 0;
+            s3 = rngState[3] | 0;
+          }
 
-      const iz = u32 & 127;
-      const neg = (u32 & 128) !== 0;
-      const mag = u32 >>> 8;
-      let z: number;
-      if (mag < ZIG_KN[iz]) {
-        const x = (mag + 0.5) * ZIG_WN[iz];
-        z = neg ? -x : x;
-      } else {
-        rngState[0] = s0;
-        rngState[1] = s1;
-        rngState[2] = s2;
-        rngState[3] = s3;
-        z = zigguratSlowState(mag, iz, neg, rngState);
-        s0 = rngState[0] | 0;
-        s1 = rngState[1] | 0;
-        s2 = rngState[2] | 0;
-        s3 = rngState[3] | 0;
-      }
+          br += curDrift + curSd * z;
 
-      br += curDrift + curSd * z;
-      if (br <= negThreshold) hitBelow = 1;
-      const handIdx = i + 1;
-
-      if (!isSingleSegment && handIdx >= curSegEnd && segIx < lastSegIx) {
-        do {
-          segIx++;
-          curRowIx = segRowArr[segIx];
-          curDrift = driftArr[curRowIx];
-          curSd = sdArr[curRowIx];
-          curSegEnd = segEndArr[segIx];
-        } while (handIdx >= curSegEnd && segIx < lastSegIx);
-      }
-
-      // Peak / trough / drawdown / run-up / breakeven / recovery bookkeeping.
-      if (br >= peak) {
-        if (br > peak) peak = br;
-        belowPeakRun = 0;
-        if (
-          deepestDdHand > 0 &&
-          recoveryHand < 0 &&
-          handIdx > deepestDdHand &&
-          br >= peakAtDeepest
-        ) {
-          recoveryHand = handIdx - deepestDdHand;
+          // Peak / trough / drawdown / run-up / breakeven / recovery bookkeeping.
+          if (br >= peak) {
+            if (br > peak) peak = br;
+            belowPeakRun = 0;
+            if (
+              deepestDdHand > 0 &&
+              recoveryHand < 0 &&
+              handIdx > deepestDdHand &&
+              br >= peakAtDeepest
+            ) {
+              recoveryHand = handIdx - deepestDdHand;
+            }
+            const up = br - minBr;
+            if (up > maxUp) maxUp = up;
+          } else {
+            belowPeakRun += 1;
+            if (belowPeakRun > longestBreakeven) longestBreakeven = belowPeakRun;
+            const dd = peak - br;
+            if (dd > maxDd) {
+              maxDd = dd;
+              deepestDdHand = handIdx;
+              peakAtDeepest = peak;
+              recoveryHand = -1;
+            }
+            if (br < minBr) {
+              minBr = br;
+            } else {
+              const up = br - minBr;
+              if (up > maxUp) maxUp = up;
+            }
+          }
         }
-      } else {
-        belowPeakRun += 1;
-        if (belowPeakRun > longestBreakeven) longestBreakeven = belowPeakRun;
-        const dd = peak - br;
-        if (dd > maxDd) {
-          maxDd = dd;
-          deepestDdHand = handIdx;
-          peakAtDeepest = peak;
-          recoveryHand = -1;
+        hand = chunkEnd;
+
+        if (hand === nextEnvHand) {
+          do {
+            envMatrix[nextEnv * shardS + localS] = br;
+            nextEnv++;
+          } while (nextEnv < envK1 && envIdx[nextEnv] === hand);
+          nextEnvHand = nextEnv < envK1 ? envIdx[nextEnv] : H + 1;
         }
-      }
 
-      if (br < minBr) {
-        minBr = br;
-      } else {
-        const up = br - minBr;
-        if (up > maxUp) maxUp = up;
-      }
-
-      if (handIdx === nextEnvHand) {
-        do {
-          envMatrix[nextEnv * shardS + localS] = br;
-          nextEnv++;
-        } while (nextEnv < envK1 && envIdx[nextEnv] === handIdx);
-        nextEnvHand = nextEnv < envK1 ? envIdx[nextEnv] : -1;
-      }
-
-      if (handIdx === nextHiHand) {
-        do {
-          hiBuf[nextHi] = br;
-          if (br < hiResMin[nextHi]) hiResMin[nextHi] = br;
-          if (br > hiResMax[nextHi]) hiResMax[nextHi] = br;
-          nextHi++;
-        } while (nextHi < hiK1 && hiIdx[nextHi] === handIdx);
-        nextHiHand = nextHi < hiK1 ? hiIdx[nextHi] : -1;
+        if (hand === nextHiHand) {
+          do {
+            hiBuf[nextHi] = br;
+            if (br < hiResMin[nextHi]) hiResMin[nextHi] = br;
+            if (br > hiResMax[nextHi]) hiResMax[nextHi] = br;
+            nextHi++;
+          } while (nextHi < hiK1 && hiIdx[nextHi] === hand);
+          nextHiHand = nextHi < hiK1 ? hiIdx[nextHi] : H + 1;
+        }
       }
     }
 
@@ -700,7 +696,7 @@ export function simulateCashShard(
     longestBreakevenHands[localS] = longestBreakeven;
     recoveryHands[localS] =
       deepestDdHand < 0 ? -2 : recoveryHand < 0 ? -1 : recoveryHand;
-    hitBelowThreshold[localS] = hitBelow;
+    hitBelowThreshold[localS] = minBr <= negThreshold ? 1 : 0;
 
     if (br > hiResBestFinal) {
       hiResBestFinal = br;
