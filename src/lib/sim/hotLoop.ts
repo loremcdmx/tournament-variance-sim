@@ -33,6 +33,7 @@ import {
   STREAM_OCEAN,
   STREAM_SKILL,
   sampleStream,
+  sampleStreamState,
 } from "./rng";
 import { poissonPTRS } from "./simNumerics";
 import { createOceanKoScratch, sampleOceanKoBounty } from "./oceanKo";
@@ -83,6 +84,33 @@ function makeGauss(rng: () => number): () => number {
 }
 
 const UNUSED_RNG = () => 0;
+// Exact power of 2 in IEEE-754: `u32 * INV_2_32 === u32 / 4294967296` bit for bit.
+const INV_2_32 = 1 / 4294967296;
+// Scale-aware float tie tolerance (matches `DOWNSIDE_TIE_TOLERANCE` in
+// `downsideReport.ts`) so IEEE-754 summation drift like -3.55e-15 on fractional
+// buy-ins ($3.30, $10.80) does not miss an exact return to the prior peak.
+const RECOVERY_TIE_TOLERANCE = 1e-9;
+
+function nextFromState(st: Uint32Array): number {
+  let s0 = st[0] | 0;
+  let s1 = st[1] | 0;
+  let s2 = st[2] | 0;
+  let s3 = st[3] | 0;
+  const r = Math.imul(s1, 5);
+  const out = Math.imul((r << 7) | (r >>> 25), 9) >>> 0;
+  const t = s1 << 9;
+  s2 ^= s0;
+  s3 ^= s1;
+  s1 ^= s2;
+  s0 ^= s3;
+  s2 ^= t;
+  s3 = (s3 << 11) | (s3 >>> 21);
+  st[0] = s0;
+  st[1] = s1;
+  st[2] = s2;
+  st[3] = s3;
+  return out * INV_2_32;
+}
 
 function compiledNeedsBountyRng(compiled: CompiledSchedule): boolean {
   for (const entry of compiled.flat) {
@@ -316,11 +344,50 @@ function simulateShardInternal(
   const needsSkillRng =
     roiStdErr > 0 || sigSession > 0 || sigDrift > 0 || sigTourney > 0;
   const needsBountyRng = compiledNeedsBountyRng(compiled);
+  // Preallocated 4-word xoshiro128** scratch buffers so per-sample RNG setup
+  // allocates zero closures and the tournament loop keeps state in registers.
+  const finishState = new Uint32Array(4);
+  const bountyState = new Uint32Array(4);
+  const bRngPtrs = () => nextFromState(bountyState);
+
+  let allSameEntry = N > 0 && !flat[0].variants;
+  if (allSameEntry) {
+    const first = flat[0];
+    for (let i = 1; i < N; i++) {
+      if (flat[i] !== first) {
+        allSameEntry = false;
+        break;
+      }
+    }
+  }
+  const pureFreezeoutSingle =
+    allSameEntry &&
+    !hasShocks &&
+    !needsBountyRng &&
+    !oceanScratch &&
+    !leaderboardActive &&
+    !downsideState &&
+    !satelliteSeatsWon;
+  const singleEntry = pureFreezeoutSingle ? flat[0] : null;
+  const singleAliasProb = singleEntry ? singleEntry.aliasProb : null;
+  const singleAliasIdx = singleEntry ? singleEntry.aliasIdx : null;
+  const singleAliasN = singleAliasProb ? singleAliasProb.length : 0;
+  const singlePrizes = singleEntry ? singleEntry.prizeByPlace : null;
+  const singleCostVal = singleEntry ? singleEntry.singleCost : 0;
+  const singleRakebackVal = singleEntry ? singleEntry.rakebackBonusPerBullet : 0;
+  const singlePaidCount = singleEntry ? singleEntry.paidCount : 0;
+  const singleRowIdx = singleEntry ? singleEntry.rowIdx : 0;
+  const singleRecoveryEps = singleCostVal * RECOVERY_TIE_TOLERANCE;
+  const needChordFirstReturns = firstReturns === null;
 
   for (let s = sStart; s < sEnd; s++) {
     const localS = s - sStart;
     if (downsideState) resetDownsideReportState(downsideState);
-    const rng = sampleStream(input.seed, s, STREAM_FINISH);
+    sampleStreamState(input.seed, s, STREAM_FINISH, finishState);
+    let fs0 = finishState[0] | 0;
+    let fs1 = finishState[1] | 0;
+    let fs2 = finishState[2] | 0;
+    let fs3 = finishState[3] | 0;
     // Per-sample shock RNG — decoupled from finish draws and
     // independent of shard boundaries. Skipped when no skill noise channel
     // is active (saves stream + closure allocations on short schedules).
@@ -330,18 +397,25 @@ function simulateShardInternal(
     // Dedicated RNG for within-place bounty noise — kept separate so adding
     // a bounty flag doesn't perturb the finish-sampling stream (otherwise
     // same-seed comparison tests between bounty and non-bounty runs drift).
-    const bRng = needsBountyRng
-      ? sampleStream(input.seed, s, STREAM_BOUNTY)
-      : UNUSED_RNG;
+    let bs0 = 0;
+    let bs1 = 0;
+    let bs2 = 0;
+    let bs3 = 0;
+    let bHasGauss = false;
+    let bGaussCached = 0;
+    if (needsBountyRng) {
+      sampleStreamState(input.seed, s, STREAM_BOUNTY, bountyState);
+      bs0 = bountyState[0] | 0;
+      bs1 = bountyState[1] | 0;
+      bs2 = bountyState[2] | 0;
+      bs3 = bountyState[3] | 0;
+    }
     const oceanRng = oceanScratch
       ? sampleStream(input.seed, s, STREAM_OCEAN)
       : null;
     const leaderboardRng = leaderboardActive
       ? sampleStream(input.seed, s, STREAM_LEADERBOARD)
       : null;
-    // Cached-pair gaussians bound to each stream — halves log/sqrt cost
-    // relative to the discarding boxMuller.
-    const gaussB = needsBountyRng ? makeGauss(bRng) : UNUSED_RNG;
 
     const deltaROI = roiStdErr > 0 ? gaussSkill() * roiStdErr : 0;
     let drift = 0;
@@ -376,7 +450,6 @@ function simulateShardInternal(
     let longestCashlessRun = 0;
     let ddTroughIdx = -1;
     let sampleRecoveryLen = -1;
-    let ruined = false;
     let leaderboardWindowScore = 0;
     let leaderboardTournaments = 0;
     let leaderboardTotalPoints = 0;
@@ -391,7 +464,7 @@ function simulateShardInternal(
     let leaderboardThirdTotal = 0;
 
     let nextCp = 1;
-    let nextCpIdx = checkpointIdx[1];
+    let nextCpIdx = K >= 1 ? checkpointIdx[1] : -1;
     const pathBase = localS * K1;
     const rowBase = localS * numRows;
 
@@ -400,8 +473,77 @@ function simulateShardInternal(
     // trajectory regardless of which sample turns out extreme.
     if (collectDetails) hiResScratch[0] = 0;
     let nextHiCp = 1;
-    let nextHiCpIdx = hiCheckpointIdx[1];
+    let nextHiCpIdx = hiK >= 1 ? hiCheckpointIdx[1] : -1;
 
+    if (pureFreezeoutSingle) {
+      const aliasProb = singleAliasProb!;
+      const aliasIdx = singleAliasIdx!;
+      const aliasN = singleAliasN;
+      const prizes = singlePrizes!;
+      const single = singleCostVal;
+      const rakebackPerBullet = singleRakebackVal;
+      const pc = singlePaidCount;
+      const recEps = singleRecoveryEps;
+      const trackTrace = firstReturns !== null;
+      for (let i = 0; i < N; i++) {
+        const rr = Math.imul(fs1, 5);
+        const u32 = Math.imul((rr << 7) | (rr >>> 25), 9) >>> 0;
+        const tt = fs1 << 9;
+        fs2 ^= fs0;
+        fs3 ^= fs1;
+        fs1 ^= fs2;
+        fs0 ^= fs3;
+        fs2 ^= tt;
+        fs3 = (fs3 << 11) | (fs3 >>> 21);
+
+        const r0 = u32 * INV_2_32 * aliasN;
+        const i0 = r0 | 0;
+        const place = r0 - i0 < aliasProb[i0] ? i0 : aliasIdx[i0];
+        profit += prizes[place] - single + rakebackPerBullet;
+
+        if (place < pc) {
+          if (cashlessRun > 0) cashlessStreakCounts[cashlessRun]++;
+          cashlessRun = 0;
+        } else {
+          cashlessRun++;
+          if (cashlessRun > longestCashlessRun) longestCashlessRun = cashlessRun;
+        }
+
+        if (profit > runningMax) runningMax = profit;
+        if (profit >= runningMax - recEps && ddTroughIdx >= 0 && sampleRecoveryLen < 0) {
+          sampleRecoveryLen = i - ddTroughIdx;
+        }
+        if (profit < runningMin) runningMin = profit;
+        const dd = runningMax - profit;
+        if (dd > maxDD) {
+          maxDD = dd;
+          ddTroughIdx = i;
+          sampleRecoveryLen = -1;
+        }
+        const up = profit - runningMin;
+        if (up > maxUp) maxUp = up;
+
+        const nextI = i + 1;
+        if (trackTrace) profitTrace[nextI] = profit;
+        if (nextI === nextCpIdx) {
+          do {
+            pathMatrix[pathBase + nextCp] = profit;
+            nextCp++;
+            nextCpIdx = nextCp <= K ? checkpointIdx[nextCp] : -1;
+          } while (nextI === nextCpIdx);
+        }
+        if (nextI === nextHiCpIdx) {
+          do {
+            hiResScratch[nextHiCp] = profit;
+            if (profit < hiResMin[nextHiCp]) hiResMin[nextHiCp] = profit;
+            if (profit > hiResMax[nextHiCp]) hiResMax[nextHiCp] = profit;
+            nextHiCp++;
+            nextHiCpIdx = nextHiCp <= hiK ? hiCheckpointIdx[nextHiCp] : -1;
+          } while (nextI === nextHiCpIdx);
+        }
+      }
+      rowProfits[rowBase + singleRowIdx] = profit;
+    } else {
     for (let i = 0; i < N; i++) {
       let effectiveDelta = 0;
       if (hasShocks) {
@@ -477,13 +619,20 @@ function simulateShardInternal(
 
       const parent = flat[i];
       const variants = parent.variants;
-      const t = variants
-        ? variants[(rng() * variants.length) | 0]
-        : parent;
+      let t = parent;
+      if (variants) {
+        const rv = Math.imul(fs1, 5);
+        const uv = Math.imul((rv << 7) | (rv >>> 25), 9) >>> 0;
+        const tv = fs1 << 9;
+        fs2 ^= fs0;
+        fs3 ^= fs1;
+        fs1 ^= fs2;
+        fs0 ^= fs3;
+        fs2 ^= tv;
+        fs3 = (fs3 << 11) | (fs3 >>> 21);
+        t = variants[(uv * INV_2_32 * variants.length) | 0];
+      }
       let bp = t.bountyByPlace;
-      const bkm = t.bountyKmean;
-      const bkmExp = t.bountyKmeanExp;
-      const bkmInv = t.bountyKmeanInv;
       const prizes = t.prizeByPlace;
       const aliasProb = t.aliasProb;
       const aliasIdx = t.aliasIdx;
@@ -493,7 +642,34 @@ function simulateShardInternal(
       // path is bit-exact preserved.
       const heatBountyByPlace = t.heatBountyByPlace;
       if (heatBountyByPlace !== null) {
-        const zh = gaussB();
+        let zh: number;
+        if (bHasGauss) {
+          bHasGauss = false;
+          zh = bGaussCached;
+        } else {
+          let gu = 0;
+          let gv = 0;
+          let gs = 0;
+          do {
+            let br = Math.imul(bs1, 5);
+            const bu1 = Math.imul((br << 7) | (br >>> 25), 9) >>> 0;
+            let bt = bs1 << 9;
+            bs2 ^= bs0; bs3 ^= bs1; bs1 ^= bs2; bs0 ^= bs3; bs2 ^= bt;
+            bs3 = (bs3 << 11) | (bs3 >>> 21);
+            gu = bu1 * INV_2_32 * 2 - 1;
+            br = Math.imul(bs1, 5);
+            const bu2 = Math.imul((br << 7) | (br >>> 25), 9) >>> 0;
+            bt = bs1 << 9;
+            bs2 ^= bs0; bs3 ^= bs1; bs1 ^= bs2; bs0 ^= bs3; bs2 ^= bt;
+            bs3 = (bs3 << 11) | (bs3 >>> 21);
+            gv = bu2 * INV_2_32 * 2 - 1;
+            gs = gu * gu + gv * gv;
+          } while (gs === 0 || gs >= 1);
+          const gm = Math.sqrt((-2 * Math.log(gs)) / gs);
+          bGaussCached = gv * gm;
+          bHasGauss = true;
+          zh = gu * gm;
+        }
         let zc = zh;
         if (zc < -HEAT_Z_RANGE) zc = -HEAT_Z_RANGE;
         else if (zc > HEAT_Z_RANGE) zc = HEAT_Z_RANGE;
@@ -505,19 +681,23 @@ function simulateShardInternal(
       const bulletCost = single - effectiveDelta * single;
       const rakebackPerBullet = t.rakebackBonusPerBullet;
       const pc = t.paidCount;
-      const mystVar = t.mysteryBountyLogVar;
-      const mystSig = t.mysteryBountyLogSigma;
-      const brRatios = t.brTierRatios;
-      const brAliasProb = t.brTierAliasProb;
-      const brAliasIdx = t.brTierAliasIdx;
-      const isBattleRoyale = t.isBattleRoyale;
       let delta = 0;
       let cashedThisSlot = false;
       let leaderboardPlace = -1;
       let leaderboardKnockoutsThisSlot = 0;
       {
-        // Vose alias: one uniform → O(1) finish draw.
-        const r0 = rng() * aliasN;
+        // Vose alias: one uniform → O(1) finish draw (inlined xoshiro128**).
+        const rf = Math.imul(fs1, 5);
+        const uf = Math.imul((rf << 7) | (rf >>> 25), 9) >>> 0;
+        const tf = fs1 << 9;
+        fs2 ^= fs0;
+        fs3 ^= fs1;
+        fs1 ^= fs2;
+        fs0 ^= fs3;
+        fs2 ^= tf;
+        fs3 = (fs3 << 11) | (fs3 >>> 21);
+
+        const r0 = uf * INV_2_32 * aliasN;
         const i0 = r0 | 0;
         const place = r0 - i0 < aliasProb[i0] ? i0 : aliasIdx[i0];
         leaderboardPlace = place;
@@ -538,67 +718,161 @@ function simulateShardInternal(
               const koHalfVar = 0.5 * koSig * koSig;
               let haul = place === 0 ? t.pkoWinnerHead : 0;
               let sumRatio = 0;
-              let j = place === 0 ? 1 : Math.floor(place / bRng()) + 1;
+              let j: number;
+              if (place === 0) {
+                j = 1;
+              } else {
+                const br = Math.imul(bs1, 5);
+                const bu = Math.imul((br << 7) | (br >>> 25), 9) >>> 0;
+                const bt = bs1 << 9;
+                bs2 ^= bs0; bs3 ^= bs1; bs1 ^= bs2; bs0 ^= bs3; bs2 ^= bt;
+                bs3 = (bs3 << 11) | (bs3 >>> 21);
+                j = Math.floor(place / (bu * INV_2_32)) + 1;
+              }
               while (j <= lastJ) {
                 if (koSig > 0) {
-                  const ratio = Math.exp(koSig * gaussB() - koHalfVar);
+                  let gz: number;
+                  if (bHasGauss) {
+                    bHasGauss = false;
+                    gz = bGaussCached;
+                  } else {
+                    let gu = 0;
+                    let gv = 0;
+                    let gs = 0;
+                    do {
+                      let br = Math.imul(bs1, 5);
+                      const bu1 = Math.imul((br << 7) | (br >>> 25), 9) >>> 0;
+                      let bt = bs1 << 9;
+                      bs2 ^= bs0; bs3 ^= bs1; bs1 ^= bs2; bs0 ^= bs3; bs2 ^= bt;
+                      bs3 = (bs3 << 11) | (bs3 >>> 21);
+                      gu = bu1 * INV_2_32 * 2 - 1;
+                      br = Math.imul(bs1, 5);
+                      const bu2 = Math.imul((br << 7) | (br >>> 25), 9) >>> 0;
+                      bt = bs1 << 9;
+                      bs2 ^= bs0; bs3 ^= bs1; bs1 ^= bs2; bs0 ^= bs3; bs2 ^= bt;
+                      bs3 = (bs3 << 11) | (bs3 >>> 21);
+                      gv = bu2 * INV_2_32 * 2 - 1;
+                      gs = gu * gu + gv * gv;
+                    } while (gs === 0 || gs >= 1);
+                    const gm = Math.sqrt((-2 * Math.log(gs)) / gs);
+                    bGaussCached = gv * gm;
+                    bHasGauss = true;
+                    gz = gu * gm;
+                  }
+                  const ratio = Math.exp(koSig * gz - koHalfVar);
                   sumRatio += ratio;
                   haul += koCash[j] * ratio;
                 } else {
                   haul += koCash[j];
                 }
-                j = Math.floor(j / bRng()) + 1;
+                const br = Math.imul(bs1, 5);
+                const bu = Math.imul((br << 7) | (br >>> 25), 9) >>> 0;
+                const bt = bs1 << 9;
+                bs2 ^= bs0; bs3 ^= bs1; bs1 ^= bs2; bs0 ^= bs3; bs2 ^= bt;
+                bs3 = (bs3 << 11) | (bs3 >>> 21);
+                j = Math.floor(j / (bu * INV_2_32)) + 1;
               }
               const shrink = t.pkoHaulShrink![place];
               if (shrink < 1 && haul > 0) haul = shrink * haul + t.pkoHaulShift![place];
               bountyDraw = mean * t.pkoRawInv![place] * haul;
               if (sumRatio >= JACKPOT_THRESHOLD) jackpotMask[localS] = 1;
             }
-          } else if (mean > 0 && bkm !== null) {
-            const lam = bkm[place];
+          } else if (mean > 0 && t.bountyKmean !== null) {
+            const lam = t.bountyKmean[place];
             if (lam > 0) {
               let k: number;
               if (lam < 30) {
-                const L = bkmExp![place];
+                const L = t.bountyKmeanExp![place];
                 let p = 1;
                 k = 0;
                 do {
                   k++;
-                  p *= bRng();
+                  const br = Math.imul(bs1, 5);
+                  const bu = Math.imul((br << 7) | (br >>> 25), 9) >>> 0;
+                  const bt = bs1 << 9;
+                  bs2 ^= bs0; bs3 ^= bs1; bs1 ^= bs2; bs0 ^= bs3; bs2 ^= bt;
+                  bs3 = (bs3 << 11) | (bs3 >>> 21);
+                  p *= bu * INV_2_32;
                 } while (p > L);
                 k--;
               } else {
-                k = poissonPTRS(lam, bRng);
+                bountyState[0] = bs0;
+                bountyState[1] = bs1;
+                bountyState[2] = bs2;
+                bountyState[3] = bs3;
+                k = poissonPTRS(lam, bRngPtrs);
+                bs0 = bountyState[0] | 0;
+                bs1 = bountyState[1] | 0;
+                bs2 = bountyState[2] | 0;
+                bs3 = bountyState[3] | 0;
               }
-              bountyDraw = mean * k * bkmInv![place];
+              const bkmInvPlace = t.bountyKmeanInv![place];
+              bountyDraw = mean * k * bkmInvPlace;
               if (k > 0 && bountyDraw > 0) {
+                const brRatios = t.brTierRatios;
                 if (brRatios !== null) {
-                  const perKO = mean * bkmInv![place];
+                  const brAliasProb = t.brTierAliasProb!;
+                  const brAliasIdx = t.brTierAliasIdx!;
+                  const perKO = mean * bkmInvPlace;
                   bountyDraw = 0;
                   let sumRatio = 0;
                   for (let j = 0; j < k; j++) {
-                    const rT = bRng() * 10;
+                    const br = Math.imul(bs1, 5);
+                    const bu = Math.imul((br << 7) | (br >>> 25), 9) >>> 0;
+                    const bt = bs1 << 9;
+                    bs2 ^= bs0; bs3 ^= bs1; bs1 ^= bs2; bs0 ^= bs3; bs2 ^= bt;
+                    bs3 = (bs3 << 11) | (bs3 >>> 21);
+                    const rT = bu * INV_2_32 * 10;
                     const iT = rT | 0;
-                    const pick = rT - iT < brAliasProb![iT] ? iT : brAliasIdx![iT];
+                    const pick = rT - iT < brAliasProb[iT] ? iT : brAliasIdx[iT];
                     const ratio = brRatios[pick];
                     sumRatio += ratio;
                     bountyDraw += perKO * ratio;
                   }
                   leaderboardKnockoutsThisSlot = k;
                   if (sumRatio >= JACKPOT_THRESHOLD) jackpotMask[localS] = 1;
-                } else if (mystVar > 0) {
-                  const perKO = mean * bkmInv![place];
+                } else if (t.mysteryBountyLogVar > 0) {
+                  const mystSig = t.mysteryBountyLogSigma;
+                  const mystHalfVar = 0.5 * t.mysteryBountyLogVar;
+                  const perKO = mean * bkmInvPlace;
                   bountyDraw = 0;
                   let sumRatio = 0;
                   for (let j = 0; j < k; j++) {
-                    const ratio = Math.exp(mystSig * gaussB() - 0.5 * mystVar);
+                    let gz: number;
+                    if (bHasGauss) {
+                      bHasGauss = false;
+                      gz = bGaussCached;
+                    } else {
+                      let gu = 0;
+                      let gv = 0;
+                      let gs = 0;
+                      do {
+                        let br = Math.imul(bs1, 5);
+                        const bu1 = Math.imul((br << 7) | (br >>> 25), 9) >>> 0;
+                        let bt = bs1 << 9;
+                        bs2 ^= bs0; bs3 ^= bs1; bs1 ^= bs2; bs0 ^= bs3; bs2 ^= bt;
+                        bs3 = (bs3 << 11) | (bs3 >>> 21);
+                        gu = bu1 * INV_2_32 * 2 - 1;
+                        br = Math.imul(bs1, 5);
+                        const bu2 = Math.imul((br << 7) | (br >>> 25), 9) >>> 0;
+                        bt = bs1 << 9;
+                        bs2 ^= bs0; bs3 ^= bs1; bs1 ^= bs2; bs0 ^= bs3; bs2 ^= bt;
+                        bs3 = (bs3 << 11) | (bs3 >>> 21);
+                        gv = bu2 * INV_2_32 * 2 - 1;
+                        gs = gu * gu + gv * gv;
+                      } while (gs === 0 || gs >= 1);
+                      const gm = Math.sqrt((-2 * Math.log(gs)) / gs);
+                      bGaussCached = gv * gm;
+                      bHasGauss = true;
+                      gz = gu * gm;
+                    }
+                    const ratio = Math.exp(mystSig * gz - mystHalfVar);
                     sumRatio += ratio;
                     bountyDraw += perKO * ratio;
                   }
-                  leaderboardKnockoutsThisSlot = k;
+                  leaderboardKnockoutsThisSlot = 0;
                   if (sumRatio >= JACKPOT_THRESHOLD) jackpotMask[localS] = 1;
                 }
-                if (brRatios === null) leaderboardKnockoutsThisSlot = 0;
               }
             } else {
               bountyDraw = mean;
@@ -672,7 +946,7 @@ function simulateShardInternal(
       if (
         leaderboardConfig !== null &&
         leaderboardRng !== null &&
-        isBattleRoyale &&
+        t.isBattleRoyale &&
         leaderboardPlace >= 0
       ) {
         const place1 = leaderboardPlace + 1;
@@ -714,9 +988,14 @@ function simulateShardInternal(
       }
 
       if (profit > runningMax) runningMax = profit;
-      // Back at the old peak counts as recovered, as in the cash engine; on a
-      // lattice of whole buy-ins a run lands on its peak exactly.
-      if (profit === runningMax && ddTroughIdx >= 0 && sampleRecoveryLen < 0) {
+      // Back at the old peak counts as recovered, as in the cash engine; a
+      // scale-aware float tie tolerance catches fractional-buy-in sums like
+      // $3.30 that land at -3.55e-15 instead of exact 0.
+      if (
+        profit >= runningMax - single * RECOVERY_TIE_TOLERANCE &&
+        ddTroughIdx >= 0 &&
+        sampleRecoveryLen < 0
+      ) {
         sampleRecoveryLen = i - ddTroughIdx;
       }
       if (profit < runningMin) runningMin = profit;
@@ -729,22 +1008,28 @@ function simulateShardInternal(
       const up = profit - runningMin;
       if (up > maxUp) maxUp = up;
 
-      if (bankroll > 0 && !ruined && profit <= -bankroll) ruined = true;
-
-      if (firstReturns) profitTrace[i + 1] = profit;
-      while (nextCp <= K && i + 1 === nextCpIdx) {
-        pathMatrix[pathBase + nextCp] = profit;
-        nextCp++;
-        if (nextCp <= K) nextCpIdx = checkpointIdx[nextCp];
+      const nextI = i + 1;
+      if (firstReturns) profitTrace[nextI] = profit;
+      if (nextI === nextCpIdx) {
+        do {
+          pathMatrix[pathBase + nextCp] = profit;
+          nextCp++;
+          nextCpIdx = nextCp <= K ? checkpointIdx[nextCp] : -1;
+        } while (nextI === nextCpIdx);
       }
-      while (nextHiCp <= hiK && i + 1 === nextHiCpIdx) {
-        hiResScratch[nextHiCp] = profit;
-        if (profit < hiResMin[nextHiCp]) hiResMin[nextHiCp] = profit;
-        if (profit > hiResMax[nextHiCp]) hiResMax[nextHiCp] = profit;
-        nextHiCp++;
-        if (nextHiCp <= hiK) nextHiCpIdx = hiCheckpointIdx[nextHiCp];
+      if (nextI === nextHiCpIdx) {
+        do {
+          hiResScratch[nextHiCp] = profit;
+          if (profit < hiResMin[nextHiCp]) hiResMin[nextHiCp] = profit;
+          if (profit > hiResMax[nextHiCp]) hiResMax[nextHiCp] = profit;
+          nextHiCp++;
+          nextHiCpIdx = nextHiCp <= hiK ? hiCheckpointIdx[nextHiCp] : -1;
+        } while (nextI === nextHiCpIdx);
       }
     }
+    }
+
+    const ruined = bankroll > 0 && runningMin <= -bankroll;
 
     // Persist the first `wantHiResPaths` samples' hi-res trajectories, and
     // swap in a new shard-best/worst if this sample breaks the record. New
@@ -783,7 +1068,14 @@ function simulateShardInternal(
       // that level. That is the span the user means by "I went up to X,
       // dropped, climbed back to X". Averaged over the starting points that
       // return at all.
-      scanPathChords(pathMatrix, pathBase, K1, breakevenStreakCounts, chordScratch);
+      scanPathChords(
+        pathMatrix,
+        pathBase,
+        K1,
+        breakevenStreakCounts,
+        chordScratch,
+        needChordFirstReturns,
+      );
       longestBreakeven = K > 0 ? (chordScratch.longestChord / K) * N : 0;
       if (firstReturns) {
         scanFirstReturns(profitTrace, N, checkpointIdx, K, firstReturns);

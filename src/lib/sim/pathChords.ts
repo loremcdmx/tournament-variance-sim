@@ -55,6 +55,7 @@ export function scanPathChords(
   K1: number,
   chordCounts: Int32Array,
   scratch: PathChordScratch,
+  needFirstReturns = true,
 ): void {
   const K = K1 - 1;
   const { sufMin, sufMax, nextLe, nextGe, stack } = scratch;
@@ -79,51 +80,67 @@ export function scanPathChords(
     return;
   }
 
-  let top = 0;
-  for (let i = K; i >= 0; i--) {
-    const v = path[base + i];
-    while (top > 0 && path[base + stack[top - 1]] > v) top--;
-    nextLe[i] = top > 0 ? stack[top - 1] : 0;
-    stack[top++] = i;
-  }
-  top = 0;
-  for (let i = K; i >= 0; i--) {
-    const v = path[base + i];
-    while (top > 0 && path[base + stack[top - 1]] < v) top--;
-    nextGe[i] = top > 0 ? stack[top - 1] : 0;
-    stack[top++] = i;
+  // Only build the two monotonic first-return stacks when the caller actually
+  // reads `firstReturnSum`/`firstReturnCount` (runs with K === N). For N > 240
+  // `hotLoop` computes exact per-tournament first returns via `scanFirstReturns`.
+  if (needFirstReturns) {
+    let top = 0;
+    for (let i = K; i >= 0; i--) {
+      const v = path[base + i];
+      while (top > 0 && path[base + stack[top - 1]] > v) top--;
+      nextLe[i] = top > 0 ? stack[top - 1] : 0;
+      stack[top++] = i;
+    }
+    top = 0;
+    for (let i = K; i >= 0; i--) {
+      const v = path[base + i];
+      while (top > 0 && path[base + stack[top - 1]] < v) top--;
+      nextGe[i] = top > 0 ? stack[top - 1] : 0;
+      stack[top++] = i;
+    }
   }
 
   let longestChord = 0;
   let firstReturnSum = 0;
   let firstReturnCount = 0;
+  const tailMin = K > 0 ? sufMin[K - 1] : 0;
+  const tailMax = K > 0 ? sufMax[K - 1] : 0;
   for (let ii = 0; ii < K; ii++) {
     const Pi = path[base + ii];
     const nextV = path[base + ii + 1];
 
     // Furthest segment that covers the level: "some segment from jj on covers
     // it" only switches off once as jj grows, and segment ii+1 always does.
-    let a = ii + 1;
-    let b = K;
-    while (a < b) {
-      const mid = (a + b + 1) >> 1;
-      if (sufMin[mid - 1] <= Pi && Pi <= sufMax[mid - 1]) a = mid;
-      else b = mid - 1;
+    let a: number;
+    if (tailMin <= Pi && Pi <= tailMax) {
+      a = K;
+    } else if (ii + 2 <= K && sufMin[ii + 1] <= Pi && Pi <= sufMax[ii + 1]) {
+      a = ii + 2;
+      let b = K - 1;
+      while (a < b) {
+        const mid = (a + b + 1) >> 1;
+        if (sufMin[mid - 1] <= Pi && Pi <= sufMax[mid - 1]) a = mid;
+        else b = mid - 1;
+      }
+    } else {
+      a = ii + 1;
     }
     // A segment that only leaves the level at its own left end is no return.
     const chordLen = a === ii + 1 && nextV !== Pi ? 0 : a - ii;
     if (chordLen > 0) chordCounts[chordLen]++;
     if (chordLen > longestChord) longestChord = chordLen;
 
-    let firstLen = 0;
-    if (nextV === Pi) firstLen = 1;
-    else {
-      const jj = nextV > Pi ? nextLe[ii] : nextGe[ii];
-      if (jj > 0) firstLen = jj - ii;
-    }
-    if (firstLen > 0) {
-      firstReturnSum += firstLen;
-      firstReturnCount++;
+    if (needFirstReturns) {
+      let firstLen = 0;
+      if (nextV === Pi) firstLen = 1;
+      else {
+        const jj = nextV > Pi ? nextLe[ii] : nextGe[ii];
+        if (jj > 0) firstLen = jj - ii;
+      }
+      if (firstLen > 0) {
+        firstReturnSum += firstLen;
+        firstReturnCount++;
+      }
     }
   }
   scratch.longestChord = longestChord;

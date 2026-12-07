@@ -533,18 +533,12 @@ function computeRowStatsAtField(
           ? Math.min(9, N)
           : paidCount;
       const mLo = Math.max(1, N - ft + 1);
-      for (let i = 0; i < N; i++) {
-        const p = i + 1;
-        const mHi = N - p;
-        if (mHi < mLo) {
-          raw[i] = 0;
-          bountyBustsAtPos[i] = 0;
-        } else {
-          let acc = 0;
-          for (let m = mLo; m <= mHi; m++) acc += 1 / (N - m);
-          raw[i] = acc;
-          bountyBustsAtPos[i] = acc;
-        }
+      const kHi = N - mLo;
+      let acc = 0;
+      for (let k = kHi; k >= 1; k--) {
+        acc += 1 / k;
+        raw[k - 1] = acc;
+        bountyBustsAtPos[k - 1] = acc;
       }
     } else {
       const Hprefix = new Float64Array(N);

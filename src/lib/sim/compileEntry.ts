@@ -493,18 +493,14 @@ function compileSingleEntry(
       //   Σ_{m=max(1, N−ft+1)..N−p} 1 / (N−m)
       // since they're one of (N−m) non-victim candidates per bust.
       const mLo = Math.max(1, N - ft + 1);
-      for (let i = 0; i < N; i++) {
-        const p = i + 1;
-        const mHi = N - p;
-        if (mHi < mLo) {
-          raw[i] = 0;
-          bountyKmean[i] = 0;
-        } else {
-          let acc = 0;
-          for (let m = mLo; m <= mHi; m++) acc += 1 / (N - m);
-          raw[i] = acc;
-          bountyKmean[i] = acc;
-        }
+      // Prefix-sum accumulation in the exact same m = mLo..mHi order (O(ft)
+      // instead of O(N·ft)): k = N - m steps down from N - mLo to 1.
+      const kHi = N - mLo;
+      let acc = 0;
+      for (let k = kHi; k >= 1; k--) {
+        acc += 1 / k;
+        raw[k - 1] = acc;
+        bountyKmean[k - 1] = acc;
       }
     } else {
       // PKO / freezeout-with-bounty path. Keep the accumulating-head

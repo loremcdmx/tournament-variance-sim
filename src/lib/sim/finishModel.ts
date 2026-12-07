@@ -345,6 +345,131 @@ export function expectedWinnings(
 }
 
 /**
+ * Safeguarded Illinois / bisection root finder on a monotone non-decreasing
+ * function `f(x)` over `[lo, hi]` with `fLo < target < fHi`. Reaches
+ * `1e-13` bracket width in ~12–16 evaluations instead of 50 plain bisections,
+ * while guaranteeing convergence even on steep/flat curves.
+ */
+function solveMonotoneAlpha(
+  loInit: number,
+  hiInit: number,
+  fLoInit: number,
+  fHiInit: number,
+  target: number,
+  evalFn: (alpha: number) => number,
+): number {
+  let lo = loInit;
+  let hi = hiInit;
+  let gLo = fLoInit - target;
+  let gHi = fHiInit - target;
+  let keptSide = 0;
+
+  for (let iter = 0; iter < 64; iter++) {
+    const tol = 1e-14 * Math.max(1, Math.abs(lo), Math.abs(hi));
+    if (hi - lo <= tol) break;
+    // Periodically force a bisection step so pathological flat tails always
+    // shrink geometrically, otherwise use Illinois secant.
+    let mid: number;
+    if ((iter & 3) === 3 || gHi === gLo) {
+      mid = 0.5 * (lo + hi);
+    } else {
+      const sec = lo + ((hi - lo) * -gLo) / (gHi - gLo);
+      const margin = 0.02 * (hi - lo);
+      mid = sec > lo + margin && sec < hi - margin ? sec : 0.5 * (lo + hi);
+    }
+    const gMid = evalFn(mid) - target;
+    if (gMid === 0) return mid;
+    if (gMid < 0) {
+      lo = mid;
+      gLo = gMid;
+      if (keptSide === -1) gHi *= 0.5;
+      keptSide = -1;
+    } else {
+      hi = mid;
+      gHi = gMid;
+      if (keptSide === 1) gLo *= 0.5;
+      keptSide = 1;
+    }
+  }
+  return 0.5 * (lo + hi);
+}
+
+/**
+ * Zero-allocation evaluator of expected winnings for `calibrateAlpha`.
+ * Precomputes place-index logarithms once for the power-law family so each
+ * solver step runs a single tight loop with `Math.exp` instead of allocating
+ * a fresh `Float64Array(N)` and calling `Math.pow` 50+ times.
+ */
+function makeWholeFieldEwEvaluator(
+  N: number,
+  payouts: readonly number[],
+  prizePool: number,
+  model: FinishModelConfig,
+): (alpha: number) => number {
+  const paid = Math.min(payouts.length, N);
+  if (model.id === "power-law" || model.id === "powerlaw-realdata-influenced") {
+    const logI = new Float64Array(N);
+    for (let i = 1; i <= N; i++) logI[i - 1] = Math.log(i);
+    return (alpha: number): number => {
+      let s = 0;
+      let ew = 0;
+      const negA = -alpha;
+      for (let i = 0; i < paid; i++) {
+        const v = Math.exp(negA * logI[i]);
+        s += v;
+        ew += v * payouts[i];
+      }
+      for (let i = paid; i < N; i++) {
+        s += Math.exp(negA * logI[i]);
+      }
+      return s > 0 ? (ew / s) * prizePool : 0;
+    };
+  }
+  if (model.id === "linear-skill") {
+    const mid = (N + 1) / 2;
+    const half = Math.max((N - 1) / 2, 1e-9);
+    return (alpha: number): number => {
+      const slope = Math.tanh(alpha);
+      let s = 0;
+      let ew = 0;
+      for (let i = 1; i <= paid; i++) {
+        const v = 1 + slope * ((mid - i) / half);
+        if (v > 0) {
+          s += v;
+          ew += v * payouts[i - 1];
+        }
+      }
+      for (let i = paid + 1; i <= N; i++) {
+        const v = 1 + slope * ((mid - i) / half);
+        if (v > 0) s += v;
+      }
+      return s > 0 ? (ew / s) * prizePool : 0;
+    };
+  }
+  if (model.id === "plackett-luce") {
+    return (alpha: number): number => {
+      const s = Math.max(1e-6, Math.exp(alpha));
+      let tail = 1;
+      let ew = 0;
+      let acc = 0;
+      for (let k = 1; k <= paid; k++) {
+        const denom = N - k + s;
+        const newTail = denom > 0 ? tail * ((N - k) / denom) : 0;
+        const p = tail - newTail;
+        ew += p * payouts[k - 1];
+        acc += p;
+        tail = newTail;
+      }
+      if (paid < N) acc += tail;
+      const norm = acc > 0 && Math.abs(acc - 1) > 1e-9 ? acc : 1;
+      return (ew / norm) * prizePool;
+    };
+  }
+  return (alpha: number): number =>
+    expectedWinnings(buildFinishPMF(N, model, alpha), payouts as number[], prizePool);
+}
+
+/**
  * Binary-search an alpha value so that player's expected ROI matches target.
  * E[W] is monotonically increasing in alpha for every α-adjustable model that
  * routes through this bisection — power-law, linear-skill, stretched-exp,
@@ -367,32 +492,20 @@ export function calibrateAlpha(
   const range =
     model.id === "stretched-exp" ? { lo: -5, hi: 8 } : { lo: -6, hi: 25 };
 
-  const ewLo = expectedWinnings(
-    buildFinishPMF(N, model, range.lo),
-    payouts,
-    prizePool,
-  );
-  const ewHi = expectedWinnings(
-    buildFinishPMF(N, model, range.hi),
-    payouts,
-    prizePool,
-  );
+  const evalEw = makeWholeFieldEwEvaluator(N, payouts, prizePool, model);
+  const ewLo = evalEw(range.lo);
+  const ewHi = evalEw(range.hi);
   if (targetWinnings <= ewLo) return range.lo;
   if (targetWinnings >= ewHi) return range.hi;
 
-  let lo = range.lo;
-  let hi = range.hi;
-  for (let iter = 0; iter < 50; iter++) {
-    const mid = (lo + hi) / 2;
-    const ew = expectedWinnings(
-      buildFinishPMF(N, model, mid),
-      payouts,
-      prizePool,
-    );
-    if (ew < targetWinnings) lo = mid;
-    else hi = mid;
-  }
-  return (lo + hi) / 2;
+  return solveMonotoneAlpha(
+    range.lo,
+    range.hi,
+    ewLo,
+    ewHi,
+    targetWinnings,
+    evalEw,
+  );
 }
 
 /**
@@ -650,23 +763,66 @@ export function calibrateShelledItm(
 
     // Shape the free places by sampling from buildFinishPMF(paid, model, α)
     // restricted to the free indices and renormalised to sum to freeMassTotal.
-    // This preserves the configured model (power-law / linear / etc.) while
-    // honouring the locks.
-    const freeEw = (alphaVal: number): number => {
-      const band = buildFinishPMF(paid, model, alphaVal);
-      const { adjusted, freeSum: sFree } = applyItmTopHeavyToFreeBand(
-        band,
-        freeIndices,
-        clampedTopHeavyBias,
-      );
-      if (sFree <= 0) return 0;
-      let ew = 0;
-      for (const idx of freeIndices) {
-        const m = (adjusted[idx] / sFree) * freeMassTotal;
-        ew += m * payouts[idx] * prizePool;
+    // Precompute index logs and top-heavy tilt factors once for the power-law
+    // family so the solver evaluates each alpha in one zero-allocation pass.
+    const freeLen = freeIndices.length;
+    const hasTopHeavyTilt = Math.abs(clampedTopHeavyBias) >= 1e-9 && freeLen > 1;
+    let freeEw: (alphaVal: number) => number;
+    if (
+      model.id === "power-law" ||
+      model.id === "powerlaw-realdata-influenced"
+    ) {
+      const freeLogI = new Float64Array(freeLen);
+      const freePayout = new Float64Array(freeLen);
+      const freeTilt = hasTopHeavyTilt ? new Float64Array(freeLen) : null;
+      const last = freeLen - 1;
+      const strength = -clampedTopHeavyBias * 2.2;
+      for (let k = 0; k < freeLen; k++) {
+        const idx = freeIndices[k];
+        freeLogI[k] = Math.log(idx + 1);
+        freePayout[k] = payouts[idx];
+        if (freeTilt) {
+          const t = last > 0 ? k / last : 0.5;
+          freeTilt[k] = Math.exp(strength * (1 - 2 * t));
+        }
       }
-      return ew;
-    };
+      const scaleOut = freeMassTotal * prizePool;
+      freeEw = (alphaVal: number): number => {
+        const negA = -alphaVal;
+        let sFree = 0;
+        let ew = 0;
+        if (freeTilt) {
+          for (let k = 0; k < freeLen; k++) {
+            const w = Math.exp(negA * freeLogI[k]) * freeTilt[k];
+            sFree += w;
+            ew += w * freePayout[k];
+          }
+        } else {
+          for (let k = 0; k < freeLen; k++) {
+            const w = Math.exp(negA * freeLogI[k]);
+            sFree += w;
+            ew += w * freePayout[k];
+          }
+        }
+        return sFree > 0 ? (ew / sFree) * scaleOut : 0;
+      };
+    } else {
+      freeEw = (alphaVal: number): number => {
+        const band = buildFinishPMF(paid, model, alphaVal);
+        const { adjusted, freeSum: sFree } = applyItmTopHeavyToFreeBand(
+          band,
+          freeIndices,
+          clampedTopHeavyBias,
+        );
+        if (sFree <= 0) return 0;
+        let ew = 0;
+        for (const idx of freeIndices) {
+          const m = (adjusted[idx] / sFree) * freeMassTotal;
+          ew += m * payouts[idx] * prizePool;
+        }
+        return ew;
+      };
+    }
 
     const range =
       model.id === "stretched-exp" ? { lo: -5, hi: 8 } : { lo: -6, hi: 25 };
@@ -680,14 +836,14 @@ export function calibrateShelledItm(
     } else if (targetFreeEw >= ewHi) {
       alpha = range.hi;
     } else {
-      let lo = range.lo;
-      let hi = range.hi;
-      for (let iter = 0; iter < 50; iter++) {
-        const mid = (lo + hi) / 2;
-        if (freeEw(mid) < targetFreeEw) lo = mid;
-        else hi = mid;
-      }
-      alpha = (lo + hi) / 2;
+      alpha = solveMonotoneAlpha(
+        range.lo,
+        range.hi,
+        ewLo,
+        ewHi,
+        targetFreeEw,
+        freeEw,
+      );
     }
 
     // Assemble final PMF.

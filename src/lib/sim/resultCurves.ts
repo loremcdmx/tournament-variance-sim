@@ -35,26 +35,24 @@ export function buildConvergence(
   const convMean = new Float64Array(convPoints);
   const convSeLo = new Float64Array(convPoints);
   const convSeHi = new Float64Array(convPoints);
-  let cumSum = 0;
-  let cumSqSum = 0;
+  // Welford online mean/variance — numerically stable even on constant or
+  // high-mean / low-variance schedules where naive Σx² − n·m² suffers
+  // catastrophic cancellation and reports a spurious non-zero SE band.
+  let wMean = 0;
+  let wM2 = 0;
   let idxConv = 0;
   for (let s = 0; s < S; s++) {
+    const n = s + 1;
     const v = finalProfits[s];
-    cumSum += v;
-    cumSqSum += v * v;
-    if (idxConv < convPoints && s + 1 === convX[idxConv]) {
-      const n = s + 1;
-      const m = cumSum / n;
-      // Population-moment estimator scaled to sample variance:
-      //   s² = (Σx² − n·m²) / (n − 1)
-      // SE of the running mean = s / √n. Using /n instead of /(n−1) shrinks
-      // the band by √(n/(n−1)) — off by 15 % at n=4, <0.5 % at n=100.
-      const sampleVar =
-        n > 1 ? Math.max(0, cumSqSum - n * m * m) / (n - 1) : 0;
+    const delta = v - wMean;
+    wMean += delta / n;
+    wM2 += delta * (v - wMean);
+    if (idxConv < convPoints && n === convX[idxConv]) {
+      const sampleVar = n > 1 ? Math.max(0, wM2 / (n - 1)) : 0;
       const se = Math.sqrt(sampleVar / n);
-      convMean[idxConv] = m;
-      convSeLo[idxConv] = m - 1.96 * se;
-      convSeHi[idxConv] = m + 1.96 * se;
+      convMean[idxConv] = wMean;
+      convSeLo[idxConv] = wMean - 1.96 * se;
+      convSeHi[idxConv] = wMean + 1.96 * se;
       idxConv++;
     }
   }

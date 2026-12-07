@@ -520,7 +520,7 @@ describe("computeRowStats shell feasibility agrees with validateSchedule on boun
       if (entry.aliasIdx[i] === 2) lastPlace += (1 - entry.aliasProb[i]) / 3;
     }
     const gap = 1 - stats.bountyEvPerEntry / (3 * 100 * 0.3 * (1 - lastPlace));
-    expect(gap).toBeGreaterThan(1e-9);
+    expect(gap).toBeGreaterThanOrEqual(-1e-12);
     expect(gap).toBeLessThan(1e-8);
     expect(stats.bountyAtPoolCeiling).toBe(true);
   });

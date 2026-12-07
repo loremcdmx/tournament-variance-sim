@@ -1,11 +1,40 @@
 import { primedopeCurveForPaid } from "./pdCurves";
 import type { PayoutStructureId } from "./types";
 
+// Bounded cache for deterministic built-in payout tables (same structure +
+// player count). Planning cards (`computeProveEdge`, `ConvergenceChart`) and
+// validation re-request the identical table dozens of times at one AFS.
+const PAYOUT_CACHE_LIMIT = 256;
+const payoutTableCache = new Map<string, number[]>();
+
 /**
  * Returns an array of prize fractions (of the prize pool) for places
  * 1..paid. Fractions sum to 1.
  */
 export function getPayoutTable(
+  structure: PayoutStructureId,
+  players: number,
+  custom?: number[],
+): number[] {
+  const cacheable =
+    structure !== "custom" &&
+    !(structure === "mtt-primedope" && custom && custom.length > 0);
+  if (cacheable) {
+    const key = `${structure}|${players}`;
+    const hit = payoutTableCache.get(key);
+    if (hit !== undefined) return hit.slice();
+    const computed = computePayoutTable(structure, players, custom);
+    if (payoutTableCache.size >= PAYOUT_CACHE_LIMIT) {
+      const oldest = payoutTableCache.keys().next().value;
+      if (oldest !== undefined) payoutTableCache.delete(oldest);
+    }
+    payoutTableCache.set(key, computed);
+    return computed.slice();
+  }
+  return computePayoutTable(structure, players, custom);
+}
+
+function computePayoutTable(
   structure: PayoutStructureId,
   players: number,
   custom?: number[],
@@ -445,37 +474,66 @@ function buildRealisticCurve(
     return normalize(raw);
   }
 
-  const sumAt = (c: number): number => {
-    let s = 0;
-    for (let j = 0; j < tailLen; j++) {
-      const t = tailLen === 1 ? 1 : j / (tailLen - 1);
-      s += tailEnd + delta * Math.pow(1 - t, c);
+  // Precompute log(1 − t_j) once for the interior tail points j = 1..tailLen−2:
+  // at j = 0, (1−t)^c = 1; at j = tailLen−1, (1−t)^c = 0 for every c > 0.
+  // Evaluating exp(c · log(1−t)) avoids repeated Math.pow calls, and the
+  // analytic derivative d(sum)/dc lets safeguarded Newton converge to 1e-13 in
+  // ~6 iterations instead of ~41 bisections.
+  const baseTail = tailLen * tailEnd;
+  const targetScaled = (targetTailSum - baseTail) / delta - 1;
+  const interiorLen = Math.max(0, tailLen - 2);
+  const log1mt = new Float64Array(interiorLen);
+  const denom = tailLen - 1;
+  for (let j = 1; j <= interiorLen; j++) {
+    log1mt[j - 1] = Math.log(1 - j / denom);
+  }
+
+  const evalTail = (c: number): { val: number; deriv: number } => {
+    let val = 0;
+    let deriv = 0;
+    for (let k = 0; k < interiorLen; k++) {
+      const lk = log1mt[k];
+      const e = Math.exp(c * lk);
+      val += e;
+      deriv += lk * e;
     }
-    return s;
+    return { val, deriv };
   };
 
   let lo = 0.001;
-  if (sumAt(lo) < targetTailSum) lo = 0;
+  if (evalTail(lo).val < targetScaled) lo = 0;
   let hi = 200;
-  while (sumAt(hi) > targetTailSum && hi < 1e9) hi *= 2;
-  for (let iter = 0; iter < 80; iter++) {
-    const mid = 0.5 * (lo + hi);
-    const s = sumAt(mid);
-    if (s > targetTailSum) lo = mid;
-    else hi = mid;
-    if (hi - lo < 1e-10) break;
+  while (evalTail(hi).val > targetScaled && hi < 1e9) {
+    lo = hi;
+    hi *= 2;
   }
-  const c = 0.5 * (lo + hi);
+
+  let c = 0.5 * (lo + hi);
+  for (let iter = 0; iter < 60; iter++) {
+    if (hi - lo <= 1e-13 * Math.max(1, c)) {
+      c = 0.5 * (lo + hi);
+      break;
+    }
+    const { val, deriv } = evalTail(c);
+    const f = val - targetScaled;
+    if (Math.abs(f) <= 1e-13 * Math.max(1, targetScaled)) break;
+    if (f > 0) lo = c;
+    else hi = c;
+    let next = deriv < 0 ? c - f / deriv : 0.5 * (lo + hi);
+    if (!(next > lo && next < hi)) next = 0.5 * (lo + hi);
+    c = next;
+  }
 
   const result = new Array<number>(paid);
   for (let i = 0; i < ftLen; i++) result[i] = ft[i];
-  for (let j = 0; j < tailLen; j++) {
-    const t = tailLen === 1 ? 1 : j / (tailLen - 1);
-    result[ftLen + j] = tailEnd + delta * Math.pow(1 - t, c);
+  result[ftLen] = tailStart;
+  for (let k = 0; k < interiorLen; k++) {
+    result[ftLen + 1 + k] = tailEnd + delta * Math.exp(c * log1mt[k]);
   }
-  return Math.abs(result.reduce((a, b) => a + b, 0) - 1) > 1e-9
-    ? normalize(result)
-    : result;
+  if (tailLen > 1) result[ftLen + tailLen - 1] = tailEnd;
+  let total = 0;
+  for (let i = 0; i < paid; i++) total += result[i];
+  return Math.abs(total - 1) > 1e-12 ? normalize(result) : result;
 }
 
 // 0.145 and 0.143 are stored just below their decimal value, so a float

@@ -266,19 +266,34 @@ export function settleBountyAgainstPool<S extends { pmf: Float64Array; prizeByPl
     }
     let roomHi = fit.room;
     let keptSide = 1;
+    let stallCount = 0;
+    const floorTol = 1e-11;
     for (let step = 0; step < SETTLE_STEPS; step++) {
-      if (fit.room <= SETTLE_REL_WIDTH * fit.bountyMean || hi - lo <= SETTLE_REL_WIDTH * hi) break;
+      if (fit.room <= floorTol * fit.bountyMean || hi - lo <= floorTol * hi) break;
       const secant = lo + (hi - lo) * roomLo / (roomLo - roomHi);
-      const ask = secant > lo && secant < hi ? secant : (lo + hi) / 2;
+      const ask =
+        stallCount < 3 && secant > lo && secant < hi
+          ? secant
+          : (lo + hi) / 2;
       const candidate = probe(ask);
       if (candidate.room >= 0) {
         fit = candidate;
-        if (keptSide > 0) roomLo /= 2;
+        if (keptSide > 0) {
+          roomLo /= 2;
+          stallCount++;
+        } else {
+          stallCount = 0;
+        }
         hi = ask;
         roomHi = candidate.room;
         keptSide = 1;
       } else {
-        if (keptSide < 0) roomHi /= 2;
+        if (keptSide < 0) {
+          roomHi /= 2;
+          stallCount++;
+        } else {
+          stallCount = 0;
+        }
         lo = ask;
         roomLo = candidate.room;
         keptSide = -1;
@@ -346,7 +361,10 @@ export function settleBountyAgainstPool<S extends { pmf: Float64Array; prizeByPl
     const candidate = solve(Math.max(cashFloor, totalWinningsEV - ask), totalWinningsEV);
     const candidateCeiling = ceilingOf(candidate);
     const room = candidateCeiling - playedAt(ask, candidate);
-    if (room >= 0) {
+    // Allow 1e-12 relative rounding dust (settle() still clamps bountyMean to
+    // candidateCeiling) so a secant landing 1 ULP negative at the exact fixed
+    // point does not leave `fit` stranded on a stale bracket endpoint.
+    if (room >= -1e-12 * candidateCeiling) {
       fit = { ask, solved: candidate, ceiling: candidateCeiling };
       // The KO EV played here is the ceiling to the search's precision.
       if (room <= SETTLE_REL_WIDTH * ask) break;

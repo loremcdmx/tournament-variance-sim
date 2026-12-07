@@ -669,8 +669,14 @@ in formatComparisonRows.test.ts.
 
 ## Seed Era And Reproducibility
 
-Two changes of era so far; the pinned numbers in `engineMath.test.ts` ("golden values pin
+Three changes of era so far; the pinned numbers in `engineMath.test.ts` ("golden values pin
 the numerical era") move with each one.
+
+- **BuildRealisticCurve 1e-13 Newton era (2026-12-07)**: `payouts.ts` replaced the 41-step
+  `1e-10` bisection in `buildRealisticCurve` with safeguarded Newton-Raphson converging to
+  `1e-13` (and tightened the sum normalization guard from `1e-9` to `1e-12`). Every sampled
+  finish place is unchanged; the tail payout weights moved by ~`1e-11`, shifting the seed-42
+  baseline `mean` by `+2.5e-9` (`$442.9209257159 → $442.9209257184`).
 
 The generator itself was replaced after v0.7.8. `mulberry32` keeps a 32-bit counter, so
 every sample, channel and seed read a window of the same 2^32-long cycle, and the output

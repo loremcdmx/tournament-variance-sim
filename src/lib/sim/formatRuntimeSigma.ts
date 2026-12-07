@@ -14,12 +14,13 @@
  * is `isInsideFitBox`.
  */
 import { battleRoyaleRowFromTotalTicket } from "./battleRoyaleTicket";
+import { compileSchedule } from "./compile";
 import {
-  buildExactBreakdown,
   type ConvergenceFormat,
   type MixTuple,
   type SigmaBand,
 } from "./convergenceMath";
+import { compiledEntryMoments } from "./scheduleMoments";
 import type { ConvergenceRowFormat } from "./convergencePolicy";
 import { applyGameType, BATTLE_ROYALE_PLAYERS } from "./gameType";
 import {
@@ -180,11 +181,34 @@ function runtimeSigmaEntry(
   if (hit !== undefined) return hit;
   const model = point.finishModel ?? { id: "power-law" };
   const row = buildFormatRuntimeRow(format, point);
-  const breakdown = buildExactBreakdown([row], { finishModel: model });
-  const entry: RuntimeSigmaEntry = {
-    sigma: breakdown ? breakdown.sigmaEff : null,
-    reached: validateSchedule([row], model).ok,
-  };
+  // Compile the one-row schedule once and derive both σ and feasibility from
+  // the compiled entry (avoids compiling the same row twice per ROI candidate
+  // inside buildExactBreakdown + validateSchedule). When a caller pins an
+  // explicit manual alpha, fall back to validateSchedule so its fixed-ITM
+  // rule stays identical.
+  const compiled = compileSchedule(
+    {
+      schedule: [row],
+      scheduleRepeats: 1,
+      samples: 1,
+      bankroll: 1,
+      seed: 1,
+      finishModel: model,
+    },
+    "alpha",
+  );
+  const firstEntry = compiled.flat[0];
+  let sigma: number | null = null;
+  if (firstEntry && compiled.totalBuyIn > 0) {
+    const m = compiledEntryMoments(firstEntry);
+    const varianceSingle = Math.max(0, m.secondDollar - m.meanDollar * m.meanDollar);
+    sigma = Math.sqrt(varianceSingle) / compiled.totalBuyIn;
+  }
+  const reached =
+    model.alpha !== undefined
+      ? validateSchedule([row], model).ok
+      : compiled.calibrationWarnings === undefined;
+  const entry: RuntimeSigmaEntry = { sigma, reached };
   if (sigmaCache.size >= SIGMA_CACHE_LIMIT) {
     const oldest = sigmaCache.keys().next().value;
     if (oldest !== undefined) sigmaCache.delete(oldest);
