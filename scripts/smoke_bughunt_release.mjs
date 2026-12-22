@@ -181,7 +181,7 @@ try {
     return { originalTournaments: 10, firstClickTournaments: 30, sharedSeedReproduced: true, shared, overflow };
   });
 
-  await check("running-shortcut-does-not-restart", fixture({ samples: 10000 }, [{ ...row, count: 10000 }]), async page => {
+  await check("running-shortcut-does-not-restart", fixture({ samples: 10000 }, [{ ...row, count: 50000 }]), async page => {
     await page.getByRole("button", { name: text("controls.run"), exact: true }).click();
     await page.waitForFunction(() => window.__workerEvents.some(e => e.type === "requested"));
     const stop = page.getByRole("button", { name: new RegExp(`^${text("controls.stop")} `) });
