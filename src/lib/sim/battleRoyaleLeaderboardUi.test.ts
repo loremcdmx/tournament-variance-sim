@@ -13,6 +13,7 @@ import {
   buildBattleRoyaleLeaderboardPromoConfig,
   isBattleRoyaleRow,
   joinObservedResultHubUsernames,
+  reconcileUsernamesDraft,
   normalizeBattleRoyaleLeaderboardControls,
   normalizeObservedResultHubUsername,
   parseObservedResultHubUsernames,
@@ -392,5 +393,32 @@ describe("battleRoyaleLeaderboardUi", () => {
         ticketCost: 0,
       });
     });
+  });
+});
+
+describe("nick field draft", () => {
+  /** Types the text key by key, storing the parsed list after each one as the control does. */
+  const type = (text: string): string => {
+    let draft = "";
+    let stored = "";
+    for (const ch of text) {
+      draft += ch;
+      const next = joinObservedResultHubUsernames(parseObservedResultHubUsernames(draft));
+      if (next !== stored) {
+        stored = next;
+        draft = reconcileUsernamesDraft(draft, stored);
+      }
+    }
+    return draft;
+  };
+
+  it("lets a nick be typed that starts like an earlier one", () => {
+    expect(type("bob, bobby")).toBe("bob, bobby");
+    expect(type("a,ab , abc")).toBe("a,ab , abc");
+  });
+
+  it("follows a list that changed elsewhere", () => {
+    expect(reconcileUsernamesDraft("bob, bobby", "alice")).toBe("alice");
+    expect(reconcileUsernamesDraft("bob, bobby", "")).toBe("");
   });
 });

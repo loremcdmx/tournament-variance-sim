@@ -87,8 +87,9 @@ export function PrimedopeReportCard({ result, tiltActive = false }: { result: Si
     });
   }
 
+  const numberLocale = numberLocaleTag(locale);
   const fmt$ = (v: number) =>
-    `${v < 0 ? "-" : ""}$${Math.abs(Math.round(v)).toLocaleString()}`;
+    `${v < 0 ? "-" : ""}$${Math.abs(Math.round(v)).toLocaleString(numberLocale)}`;
   const fmtPct = (v: number) => `${(v * 100).toFixed(2)}%`;
 
   const buildRows = (r: SimulationResult) => {
@@ -172,8 +173,8 @@ export function PrimedopeReportCard({ result, tiltActive = false }: { result: Si
               </span>
             </div>
             <Section title={t("pd.report.returns")}>
-              <Line k={t("pd.report.tournaments")} v={col.data.N.toLocaleString()} />
-              <Line k={t("pd.report.samples")} v={col.res.samples.toLocaleString()} />
+              <Line k={t("pd.report.tournaments")} v={col.data.N.toLocaleString(numberLocale)} />
+              <Line k={t("pd.report.samples")} v={col.res.samples.toLocaleString(numberLocale)} />
               <Line k={t("pd.report.buyIns")} v={fmt$(col.data.cost)} />
               <Line k={t(tiltActive ? "pd.report.expectedProfit.beforeTilt" : "pd.report.expectedProfit")} v={fmt$(col.data.evMath)} />
               <Line k={t("pd.report.mean")} v={fmt$(col.data.meanSim)} />
@@ -190,7 +191,7 @@ export function PrimedopeReportCard({ result, tiltActive = false }: { result: Si
                   key={coverage}
                   k={fmt(t("pd.report.intervalLine"), {
                     coverage,
-                    k: k.toLocaleString(numberLocaleTag(locale), { maximumFractionDigits: 2 }),
+                    k: k.toLocaleString(numberLocale, { maximumFractionDigits: 2 }),
                   })}
                   v={`${fmt$(col.data[key].lo)} – ${fmt$(col.data[key].hi)}`}
                 />
@@ -213,12 +214,12 @@ export function PrimedopeReportCard({ result, tiltActive = false }: { result: Si
               />
               <Line
                 k={t("pd.report.neverBelow")}
-                v={`${Math.round(col.data.neverBelow * col.res.samples)} / ${col.res.samples.toLocaleString()}`}
+                v={`${Math.round(col.data.neverBelow * col.res.samples)} / ${col.res.samples.toLocaleString(numberLocale)}`}
               />
               <Line
                 k={withPlural(t("pd.report.probLoss"), locale, col.data.N, "tournament").replace(
                   "{n}",
-                  col.data.N.toLocaleString(numberLocaleTag(locale)),
+                  col.data.N.toLocaleString(numberLocale),
                 )}
                 v={fmtPct(col.data.probLoss)}
               />

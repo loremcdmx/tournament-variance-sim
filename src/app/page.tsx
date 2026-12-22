@@ -1182,7 +1182,7 @@ export default function Home() {
                           {p.name}
                         </div>
                       </button>
-                      <div className="absolute right-1.5 top-1.5 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                      <div className="absolute right-1.5 top-1.5 flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
                         <button
                           type="button"
                           onClick={() => onSharePreset(p)}

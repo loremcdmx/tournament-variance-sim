@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { runSimulation } from "@/lib/sim/engine";
 import type { SimulationInput } from "@/lib/sim/types";
-import { computeSatelliteStats, integerBinLabel, integerHistogram } from "./satellite";
+import {
+  computeSatelliteStats,
+  integerBinLabel,
+  integerHistogram,
+  satelliteRakebackPerSession,
+} from "./satellite";
 
 describe("satellite ticket counts", () => {
   it("counts actual paid finishes independently of rakeback cash and ROI shocks", () => {
@@ -20,6 +25,27 @@ describe("satellite ticket counts", () => {
     expect(after.netPerSession).not.toBe(before.netPerSession);
     expect(after.cashRate).toBe(after.expectedSeats / 100);
     expect(after.shotsPerSeat).toBeCloseTo(100 / after.expectedSeats, 12);
+  });
+});
+
+describe("satellite rakeback per session", () => {
+  it("is what the net loses when rakeback is taken off, satellite rows only", () => {
+    const input: SimulationInput = {
+      schedule: [
+        { id: "sat", players: 100, buyIn: 10, rake: .1, roi: .2, itmRate: .132,
+          payoutStructure: "satellite-ticket", count: 30 },
+        { id: "mtt", players: 100, buyIn: 50, rake: .1, roi: .1,
+          payoutStructure: "mtt-standard", count: 5 },
+      ],
+      scheduleRepeats: 2, samples: 64, bankroll: 0, seed: 42, finishModel: { id: "power-law" },
+    };
+    const net = (rakebackFracOfRake: number) =>
+      computeSatelliteStats(runSimulation({ ...input, rakebackFracOfRake }), input.schedule, 2)!
+        .netPerSession;
+    const rakeback = satelliteRakebackPerSession(input.schedule, 2, .3);
+    expect(rakeback).toBeCloseTo(.3 * 1 * 60, 9);
+    expect(net(.3) - rakeback).toBeCloseTo(net(0), 8);
+    expect(satelliteRakebackPerSession(input.schedule, 2, 0)).toBe(0);
   });
 });
 

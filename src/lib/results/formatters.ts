@@ -107,7 +107,8 @@ export function formatMinimumBankroll(
   const amount = Math.max(0, value) / (unit === "abi" && abi > 0 ? abi : 1);
   const wholeCents = Math.floor(amount * 100);
   const conservative = (wholeCents / 100 >= amount ? wholeCents : wholeCents + 1) / 100;
-  const text = conservative.toLocaleString(locale, {
+  // Buy-in figures keep the point in every language, as `makeAbiMoney` does.
+  const text = conservative.toLocaleString(unit === "abi" ? "en-US" : locale, {
     minimumFractionDigits: 2, maximumFractionDigits: 2,
   });
   return unit === "abi" ? `${text} ABI` : `$${text}`;

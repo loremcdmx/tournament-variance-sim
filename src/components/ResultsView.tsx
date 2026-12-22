@@ -66,6 +66,7 @@ import {
   computeSatelliteStats,
   hasSatelliteRow,
   isSatelliteOnlySchedule,
+  satelliteRakebackPerSession,
 } from "@/lib/results/satellite";
 import {
   computeHeadlineStats,
@@ -445,6 +446,11 @@ function ResultsViewImpl({
     on ? resultForCharts : resultChartsNoRb;
   const pickChartPd = (on: boolean) =>
     on ? pdChartForCharts : pdChartChartsNoRb;
+  const satelliteRakeback = satelliteRakebackPerSession(
+    schedule ?? [],
+    scheduleRepeats ?? 1,
+    rbFrac,
+  );
   const displayResultTraj = pickChartResult(rbTraj);
   const displayPdChartTraj = pickChartPd(rbTraj);
   const displayResultStats = rbStats ? lbAdjustedResult : resultStatsNoRb;
@@ -1050,6 +1056,7 @@ function ResultsViewImpl({
           compareMode={compareMode}
           schedule={schedule}
           scheduleRepeats={scheduleRepeats}
+          satelliteNetShift={rbTraj ? 0 : -satelliteRakeback}
           modelLabel={modelLabel}
           linePreset={linePreset}
           lineOverrides={lineOverrides}
@@ -1083,6 +1090,7 @@ function ResultsViewImpl({
             scheduleRepeats={scheduleRepeats}
             bankroll={bankroll}
             allSatellite={false}
+            netShift={rbStats ? 0 : -satelliteRakeback}
           />
         )}
 
@@ -1552,12 +1560,15 @@ function SatelliteCard({
   scheduleRepeats,
   bankroll,
   allSatellite,
+  netShift,
 }: {
   result: SimulationResult;
   schedule: TournamentRow[];
   scheduleRepeats: number;
   bankroll: number;
   allSatellite: boolean;
+  /** Minus the rakeback when its toggle next to the card is off. */
+  netShift: number;
 }) {
   const t = useT();
   const { locale } = useLocale();
@@ -1568,6 +1579,7 @@ function SatelliteCard({
     [result, schedule, scheduleRepeats],
   );
   if (!stats) return null;
+  const netPerSession = stats.netPerSession + netShift;
   return (
     <Card className="p-5">
       <ChartHeader
@@ -1601,8 +1613,8 @@ function SatelliteCard({
         />
         <MiniStat
           label={t("sat.kpi.netPerSession")}
-          value={money(stats.netPerSession)}
-          tone={stats.netPerSession >= 0 ? "pos" : "neg"}
+          value={money(netPerSession)}
+          tone={netPerSession >= 0 ? "pos" : "neg"}
           suit="diamond"
         />
       </div>
@@ -2040,6 +2052,7 @@ export const TrajectoryCard = memo(function TrajectoryCard({
   compareMode,
   schedule,
   scheduleRepeats,
+  satelliteNetShift = 0,
   modelLabel,
   linePreset,
   lineOverrides,
@@ -2074,6 +2087,8 @@ export const TrajectoryCard = memo(function TrajectoryCard({
   compareMode: "random" | "primedope" | undefined;
   schedule: TournamentRow[] | undefined;
   scheduleRepeats: number | undefined;
+  /** Added to the seats card's net per session: minus the rakeback when it is off. */
+  satelliteNetShift?: number;
   modelLabel: string;
   linePreset: LineStylePreset;
   lineOverrides: LineStyleOverrides;
@@ -2290,6 +2305,7 @@ export const TrajectoryCard = memo(function TrajectoryCard({
         scheduleRepeats={scheduleRepeats}
         bankroll={bankroll}
         allSatellite
+        netShift={satelliteNetShift}
       />
     );
   }
@@ -2343,7 +2359,7 @@ export const TrajectoryCard = memo(function TrajectoryCard({
       ) : null;
     const pdPaneActions =
       hasPrimeDopePane && !pdPkoFallback && schedule && scheduleRepeats ? (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <PdCompareToggles
             usePdPayouts={pdPendingFlags?.usePrimedopePayouts ?? usePdPayouts}
             onUsePdPayoutsChange={onUsePdPayoutsChange}
