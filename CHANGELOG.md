@@ -38,9 +38,12 @@ internal scripts, and other low-signal maintenance are intentionally omitted.
   Sortino, and the infinite-horizon risk of ruin, bankrolls and Kelly now drop
   the rakeback too. They used to keep it, so one screen gave two answers (87 %
   and 78 % to finish up), and a player whose edge is mostly rakeback was quoted
-  a bankroll several times too small. Drawdowns, streaks, the chance of ever
-  dropping below the limit and the bankroll for the simulated distance still
-  include it, and a line above the results now says so.
+  a bankroll several times too small. Drawdowns, upswings, streaks, the chance of
+  ever dropping below the limit and the bankroll for the simulated distance still
+  include it, and a line above the results now says so. "Never dipped below 0"
+  and "Up & never below the line" show a dash there: they are only known with the
+  rakeback and could exceed the chance to finish up. In a stake mix whose rows
+  earn different rakeback the curves drop what was earned by each hand.
 - Cash "Copy CSV" writes negative amounts as numbers. They came with a leading
   apostrophe, so spreadsheets read them as text and left them out of sums.
 - Cash: switching the stake mix back on after loading another scenario or
@@ -63,7 +66,8 @@ internal scripts, and other low-signal maintenance are intentionally omitted.
   one at $10 showed 42 %, and ten $1 buy-ins on an $11 bankroll showed 0 % risk
   instead of 15 %. Satellites, heads-up winner-take-all and very short schedules
   are affected; some minimum bankrolls elsewhere rise by one cent.
-- Satellites: "Net / session" follows the rakeback switch beside it.
+- Satellites: "Net / session" follows the rakeback switch of the stats, and the
+  chart switch is gone where the schedule has no runs chart to move.
 - Battle Royale leaderboard: a nick that starts like one already in the list
   ("bob, bobby") can be typed.
 - Switching a row from Battle Royale to another format brings back the fee it had
