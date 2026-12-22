@@ -446,11 +446,12 @@ function ResultsViewImpl({
     on ? resultForCharts : resultChartsNoRb;
   const pickChartPd = (on: boolean) =>
     on ? pdChartForCharts : pdChartChartsNoRb;
-  const satelliteRakeback = satelliteRakebackPerSession(
-    schedule ?? [],
-    scheduleRepeats ?? 1,
-    rbFrac,
-  );
+  // The seats card prints a stat, so it follows the stats toggle. Alone on the
+  // page it leaves the chart toggle nothing to move.
+  const satelliteNetShift = rbStats
+    ? 0
+    : -satelliteRakebackPerSession(schedule ?? [], scheduleRepeats ?? 1, rbFrac);
+  const hasTrajectoryChart = !isSatelliteOnlySchedule(schedule);
   const displayResultTraj = pickChartResult(rbTraj);
   const displayPdChartTraj = pickChartPd(rbTraj);
   const displayResultStats = rbStats ? lbAdjustedResult : resultStatsNoRb;
@@ -1007,7 +1008,7 @@ function ResultsViewImpl({
               </span>
             </label>
           )}
-          {rakebackCurve && (
+          {rakebackCurve && hasTrajectoryChart && (
             <label
               className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[color:var(--color-fg-muted)]"
               title={t("chart.trajectory.withRakeback.title")}
@@ -1056,7 +1057,7 @@ function ResultsViewImpl({
           compareMode={compareMode}
           schedule={schedule}
           scheduleRepeats={scheduleRepeats}
-          satelliteNetShift={rbTraj ? 0 : -satelliteRakeback}
+          satelliteNetShift={satelliteNetShift}
           modelLabel={modelLabel}
           linePreset={linePreset}
           lineOverrides={lineOverrides}
@@ -1090,7 +1091,7 @@ function ResultsViewImpl({
             scheduleRepeats={scheduleRepeats}
             bankroll={bankroll}
             allSatellite={false}
-            netShift={rbStats ? 0 : -satelliteRakeback}
+            netShift={satelliteNetShift}
           />
         )}
 
@@ -1567,7 +1568,7 @@ function SatelliteCard({
   scheduleRepeats: number;
   bankroll: number;
   allSatellite: boolean;
-  /** Minus the rakeback when its toggle next to the card is off. */
+  /** Minus the rakeback when the stats leave it out. */
   netShift: number;
 }) {
   const t = useT();
