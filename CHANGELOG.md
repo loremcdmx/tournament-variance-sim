@@ -38,11 +38,11 @@ internal scripts, and other low-signal maintenance are intentionally omitted.
   Sortino, and the infinite-horizon risk of ruin, bankrolls and Kelly now drop
   the rakeback too. They used to keep it, so one screen gave two answers (87 %
   and 78 % to finish up), and a player whose edge is mostly rakeback was quoted
-  a bankroll several times too small. Drawdowns, upswings, streaks, the chance of
-  ever dropping below the limit and the bankroll for the simulated distance still
-  include it, and a line above the results now says so. "Never dipped below 0"
-  and "Up & never below the line" show a dash there: they are only known with the
-  rakeback and could exceed the chance to finish up. In a stake mix whose rows
+  a bankroll several times too small. Drawdowns, upswings, streaks and
+  the bankroll for the simulated distance still include it, and a line above the
+  results now says so. "Ever below the line", "Never dipped below 0" and "Up &
+  never below the line" show a dash there: they are only known with the rakeback
+  and could contradict the odds beside them. In a stake mix whose rows
   earn different rakeback the curves drop what was earned by each hand.
 - Cash "Copy CSV" writes negative amounts as numbers. They came with a leading
   apostrophe, so spreadsheets read them as text and left them out of sums.
@@ -54,7 +54,8 @@ internal scripts, and other low-signal maintenance are intentionally omitted.
   the run ends, as it already did in tournament mode.
 - Cash in Russian: histogram axes and tooltips use the decimal comma like the
   rest of the page, and the convergence tooltip says "95% ДИ".
-- Cash: the Bankroll and Ratios boxes no longer stick out of their cards.
+- Cash: the Bankroll and Ratios boxes no longer stick out of their cards, and a
+  long value in a small tile moves to its own line instead of past the edge.
 - Cash with a winrate uncertainty set: the infinite-horizon risk of ruin and
   the 1 / 5 / 10 % bankrolls are averaged over the possible true winrates, as the
   simulated paths already are. The preset with 1.5 ± 1.5 bb/100 read 44 % risk and

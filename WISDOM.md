@@ -1628,7 +1628,9 @@ back to the obvious code costs 2-4x. Do not undo these without re-measuring:
 - Prizes and costs are whole cents, so runs end exactly at zero or lose exactly the
   bankroll, and the float sum lands ~1e-13 to either side depending on the stake. Every
   comparison of a profit with 0 or with the bankroll takes `moneyTieEps` (1e-7 of the
-  average ticket; the residue reaches 2e-9 after 200 000 tournaments). Test a new share or risk figure at $1 and at $10: it must not move.
+  average ticket; the residue reaches 2e-9 after 200 000 tournaments). One entry keeps
+  `MONEY_TIE_TOLERANCE` (1e-9), pinned by the downside test. Test a new share or risk
+  figure at $1 and at $10: it must not move.
 - Cash `wrStdErr` is part of every risk figure on the results page: the paths draw it and
   `cashAsymptoticRisk` integrates over it. Once P(true winrate <= 0) reaches the target risk
   no bankroll is enough and the figure is ∞; that is the answer, not a missing value. Kelly
@@ -1636,8 +1638,8 @@ back to the obvious code costs 2-4x. Do not undo these without re-measuring:
 - "Include rakeback" off in Cash: whatever is a shift or a closed form drops the rakeback,
   whatever depends on the order of hands inside a path keeps it, and the line above the
   results lists the second group. A new figure goes into one of the two. A share that is
-  part of a shifted one ("up and never below the line") cannot stay behind: it could exceed
-  the whole, so it is a dash. Rakeback earned mid-way comes from `cumulativeRakebackBb`,
+  nested with a shifted one ("up and never below the line", "ever below" against "below
+  now") cannot stay behind: the part could exceed the whole, so it is a dash. Rakeback earned mid-way comes from `cumulativeRakebackBb`,
   since the rows of a mix earn it at different rates.
 - `shiftResultByRakeback` builds `samplePaths` and `envelopes` on first read. Spreading its
   result (`{ ...shifted }`) reads both and brings the cost back.
