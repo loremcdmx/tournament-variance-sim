@@ -222,6 +222,11 @@ export interface CashResult {
     profitShare: Float64Array;
     /** P(bankroll <= -thresholdBb) at each checkpoint. */
     belowThresholdNowShare: Float64Array;
+    /** The same two shares with rakeback taken out of every path; absent when none was earned. */
+    withoutRakeback?: {
+      profitShare: Float64Array;
+      belowThresholdNowShare: Float64Array;
+    };
   };
   /** Convergence of sample-mean winrate as the MC progresses. */
   convergence: {

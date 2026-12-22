@@ -97,6 +97,10 @@ function collectCashResultTransfers(r: CashResult): Transferable[] {
   push(r.oddsOverDistance.x.buffer);
   push(r.oddsOverDistance.profitShare.buffer);
   push(r.oddsOverDistance.belowThresholdNowShare.buffer);
+  if (r.oddsOverDistance.withoutRakeback) {
+    push(r.oddsOverDistance.withoutRakeback.profitShare.buffer);
+    push(r.oddsOverDistance.withoutRakeback.belowThresholdNowShare.buffer);
+  }
   push(r.convergence.x.buffer);
   push(r.convergence.mean.buffer);
   push(r.convergence.seLo.buffer);

@@ -3218,6 +3218,7 @@ export const DICT = {
     en: "Done in {ms} · {sims} sims × {hands} · EV {ev} · Finish up {up}",
     ru: "Готово за {ms} · {sims} сим. × {hands} · EV {ev} · В плюс {up}",
   },
+  "cash.done.withRb": { en: "rakeback included", ru: "с учётом рейкбека" },
   "cash.staleNotice": {
     en: "Inputs changed since this run — press Run (or Ctrl/⌘+Enter) to recalculate.",
     ru: "Параметры изменились после этого расчёта — нажми «Запустить» (или Ctrl/⌘+Enter), чтобы пересчитать.",
@@ -3273,8 +3274,12 @@ export const DICT = {
   // Cash results parity upgrades
   "cash.results.includeRb": { en: "Include rakeback", ru: "Учитывать рейкбек" },
   "cash.results.includeRbNote": {
-    en: "Shifts EV, trajectories, and final distribution linearly; drawdowns & streaks stay as simulated.",
-    ru: "Линейно сдвигает EV, траектории и распределение финала; просадки и стрики остаются из симуляции.",
+    en: "Shifts EV, trajectories, odds, and final distribution linearly; drawdowns & streaks stay as simulated.",
+    ru: "Линейно сдвигает EV, траектории, шансы и распределение финала; просадки и стрики остаются из симуляции.",
+  },
+  "cash.results.rbExcluded": {
+    en: "Rakeback is excluded. Still counted with it: drawdowns, streaks, the chance of ever dropping below the limit, and the bankroll for this distance.",
+    ru: "Рейкбек не учтён. С ним по-прежнему посчитаны просадки, стрики, шанс хоть раз уйти ниже лимита и банкролл на эту дистанцию.",
   },
   "cash.results.bankrollTitle": { en: "Bankroll & Risk Sizing", ru: "Банкролл и риск-менеджмент" },
   "cash.results.bankrollNote": {

@@ -772,6 +772,44 @@ function tenthBbAbove(value: number): number {
   return (tenths + 1) / 10;
 }
 
+/** Closed-form infinite-horizon risk of a Brownian bankroll with the given per-hand drift and variance. */
+export function cashAsymptoticRisk(
+  wrPerHand: number,
+  varPerHand: number,
+  thresholdBb: number,
+): Pick<
+  CashResult["stats"],
+  | "riskOfRuinAsymptotic"
+  | "minBankrollRoR1pctBb"
+  | "minBankrollRoR5pctBb"
+  | "minBankrollRoR10pctBb"
+  | "kellyBankrollBb"
+> {
+  // Zero variance is checked BEFORE wr <= 0 so a deterministic zero-drift,
+  // zero-variance path reports RoR = 0, not 1.
+  const riskOfRuinAsymptotic =
+    varPerHand <= 0
+      ? wrPerHand < 0
+        ? 1
+        : 0
+      : wrPerHand <= 0
+        ? 1
+        : Math.exp((-2 * thresholdBb * wrPerHand) / varPerHand);
+  const bankrollFor = (alpha: number): number => {
+    if (varPerHand <= 0) return wrPerHand < 0 ? Infinity : 0;
+    if (wrPerHand <= 0) return Infinity;
+    return (-varPerHand * Math.log(alpha)) / (2 * wrPerHand);
+  };
+  return {
+    riskOfRuinAsymptotic,
+    minBankrollRoR1pctBb: bankrollFor(0.01),
+    minBankrollRoR5pctBb: bankrollFor(0.05),
+    minBankrollRoR10pctBb: bankrollFor(0.1),
+    kellyBankrollBb:
+      wrPerHand > 0 && varPerHand > 0 ? varPerHand / wrPerHand : Infinity,
+  };
+}
+
 /**
  * Merge N shards into a full `CashResult`. Uses Floyd-Rivest order statistics
  * (`selectSortedRanks`) instead of full sorts and gathers envelope columns
@@ -827,6 +865,17 @@ export function buildCashResult(
   const envMax = new Float64Array(envK1);
   const profitShare = new Float64Array(envK1);
   const belowThresholdNowShare = new Float64Array(envK1);
+  const earnedRb = compileStakeSchedule(input).rows.reduce(
+    (sum, row) => sum + row.totalRbRefBb,
+    0,
+  );
+  const withoutRakeback =
+    earnedRb > 0
+      ? {
+          profitShare: new Float64Array(envK1),
+          belowThresholdNowShare: new Float64Array(envK1),
+        }
+      : undefined;
   const col = new Float64Array(S);
   const qRankS = (p: number) =>
     Math.min(S - 1, Math.max(0, Math.floor(p * (S - 1))));
@@ -862,6 +911,18 @@ export function buildCashResult(
     mean_[j] = acc / S;
     profitShare[j] = profitCount / S;
     belowThresholdNowShare[j] = belowThresholdNowCount / S;
+    if (withoutRakeback) {
+      const rbSoFar = (earnedRb * envGrid.checkpointIdx[j]) / input.hands;
+      let profit = 0;
+      let below = 0;
+      for (let s = 0; s < S; s++) {
+        const v = col[s] - rbSoFar;
+        if (v > 0) profit++;
+        if (v <= -thresholdBb) below++;
+      }
+      withoutRakeback.profitShare[j] = profit / S;
+      withoutRakeback.belowThresholdNowShare[j] = below / S;
+    }
     if (acc !== acc) {
       col.sort();
       for (let r = 0; r < envRanks.length; r++) envPicked[r] = col[envRanks[r]];
@@ -1196,29 +1257,13 @@ export function buildCashResult(
       ? ((sdFinalBb / Math.sqrt(S)) / input.hands) * 100
       : 0;
 
-  // Closed-form infinite-horizon RoR (check zero variance BEFORE wr <= 0 so a
-  // deterministic zero-drift, zero-variance path reports RoR = 0, not 1).
-  const riskOfRuinAsymptotic =
-    varPerHandRefBb <= 0
-      ? wrPerHandRefBb < 0
-        ? 1
-        : 0
-      : wrPerHandRefBb <= 0
-        ? 1
-        : Math.exp((-2 * thresholdBb * wrPerHandRefBb) / varPerHandRefBb);
-
-  const brownianBankroll = (alpha: number): number => {
-    if (varPerHandRefBb <= 0) return wrPerHandRefBb < 0 ? Infinity : 0;
-    if (wrPerHandRefBb <= 0) return Infinity;
-    return (-varPerHandRefBb * Math.log(alpha)) / (2 * wrPerHandRefBb);
-  };
-  const minBankrollRoR1pctBb = brownianBankroll(0.01);
-  const minBankrollRoR5pctBb = brownianBankroll(0.05);
-  const minBankrollRoR10pctBb = brownianBankroll(0.1);
-  const kellyBankrollBb =
-    wrPerHandRefBb > 0 && varPerHandRefBb > 0
-      ? varPerHandRefBb / wrPerHandRefBb
-      : Infinity;
+  const {
+    riskOfRuinAsymptotic,
+    minBankrollRoR1pctBb,
+    minBankrollRoR5pctBb,
+    minBankrollRoR10pctBb,
+    kellyBankrollBb,
+  } = cashAsymptoticRisk(wrPerHandRefBb, varPerHandRefBb, thresholdBb);
 
   const mixBreakdown =
     input.stakes && input.stakes.length > 1
@@ -1305,6 +1350,7 @@ export function buildCashResult(
       thresholdBb,
       profitShare,
       belowThresholdNowShare,
+      ...(withoutRakeback ? { withoutRakeback } : {}),
     },
     convergence: {
       x: convX,

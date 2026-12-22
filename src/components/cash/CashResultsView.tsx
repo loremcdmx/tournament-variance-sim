@@ -455,6 +455,15 @@ export function CashResultsView({
         </div>
       </div>
 
+      {hasRakeback && !includeRakeback && (
+        <p
+          role="status"
+          className="rounded-sm border border-[color:var(--color-border)]/70 bg-[color:var(--color-bg)]/55 px-3 py-2 text-[11px] leading-relaxed text-[color:var(--color-fg-muted)]"
+        >
+          {t("cash.results.rbExcluded")}
+        </p>
+      )}
+
       <HeroGrid items={heroStats} />
 
       <Card className="data-surface-card p-4">

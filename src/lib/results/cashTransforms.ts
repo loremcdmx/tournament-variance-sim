@@ -3,13 +3,17 @@
  *
  * Since cash rakeback accrues linearly (`rbPerHand = meanRbEarnedBb / hands`),
  * toggling "Include rakeback" OFF in CashResultsView shifts EV, trajectories,
- * envelopes, final bankroll distribution, and profit odds in ~1 ms without
- * re-running Monte Carlo. Drawdowns and streak lengths stay as simulated
- * (since RB changes trough/peak timing nonlinearly), mirroring MTT's
- * `shiftResultByRakeback` in `trajectoryTransforms.ts`.
+ * envelopes, final bankroll distribution, odds over distance, convergence, the
+ * stake-mix EVs and the closed-form (infinite-horizon) bankroll figures in
+ * ~1 ms without re-running Monte Carlo. What depends on the order of wins and
+ * losses inside a path stays as simulated, since RB moves troughs and peaks
+ * nonlinearly: drawdowns, streaks, "ever below" shares and the empirical
+ * bankrolls. Mirrors MTT's `shiftResultByRakeback` in `trajectoryTransforms.ts`.
  */
+import { cashAsymptoticRisk } from "@/lib/sim/cashEngine";
+import { cashEffectiveSummary } from "@/lib/sim/cashPlanning";
 import { selectQuantilesFromCopy } from "@/lib/sim/orderStatistics";
-import type { CashEnvelopes, CashResult } from "@/lib/sim/cashTypes";
+import type { CashEnvelopes, CashResult, CashSwingEntry } from "@/lib/sim/cashTypes";
 
 function shiftArrayLinear(
   arr: Float64Array,
@@ -55,12 +59,17 @@ export function shiftCashResultByRakeback(
   const finalBb = new Float64Array(S);
   let profitCount = 0;
   let lossCount = 0;
+  let downVarAcc = 0;
   for (let i = 0; i < S; i++) {
     const v = result.finalBb[i] + deltaTotal;
     finalBb[i] = v;
     if (v > 0) profitCount++;
-    if (v < 0) lossCount++;
+    if (v < 0) {
+      lossCount++;
+      downVarAcc += v * v;
+    }
   }
+  const downSigma = Math.sqrt(downVarAcc / S);
 
   const qRank = (p: number) =>
     Math.min(S - 1, Math.max(0, Math.floor(p * (S - 1))));
@@ -118,6 +127,25 @@ export function shiftCashResultByRakeback(
   const hiResEnvelopes = shiftEnvelopes(result.hiResEnvelopes, deltaPerHand);
   const effectiveWrBb100 = (expectedEvBb / hands) * 100;
 
+  // Recompiled without rakeback rather than subtracted: a winrate made of
+  // rakeback alone must come out as exactly 0, not as a rounding residue.
+  const input = result.echoInput;
+  const bare = cashEffectiveSummary({
+    ...input,
+    rake: { ...input.rake, enabled: false },
+    stakes: input.stakes?.map((row) => ({
+      ...row,
+      rake: { ...row.rake, enabled: false },
+    })),
+  });
+  const { withoutRakeback, ...odds } = result.oddsOverDistance;
+  const rbBb100 = (rbTotal / hands) * 100;
+  const minusRb = (v: number) => v - rbBb100;
+  const shiftFinal = (swing: CashSwingEntry): CashSwingEntry => ({
+    ...swing,
+    finalBb: swing.finalBb + deltaTotal,
+  });
+
   return {
     ...result,
     finalBb,
@@ -125,8 +153,33 @@ export function shiftCashResultByRakeback(
     samplePaths,
     envelopes,
     hiResEnvelopes,
+    downswings: result.downswings.map(shiftFinal),
+    upswings: result.upswings.map(shiftFinal),
+    ...(result.mixBreakdown
+      ? {
+          mixBreakdown: {
+            ...result.mixBreakdown,
+            rows: result.mixBreakdown.rows.map((row) => ({
+              ...row,
+              expectedEvBb: row.expectedEvBb - row.rbEarnedBb,
+            })),
+          },
+        }
+      : {}),
+    oddsOverDistance: { ...odds, ...withoutRakeback },
+    convergence: {
+      x: result.convergence.x,
+      mean: result.convergence.mean.map(minusRb),
+      seLo: result.convergence.seLo.map(minusRb),
+      seHi: result.convergence.seHi.map(minusRb),
+    },
     stats: {
       ...result.stats,
+      ...cashAsymptoticRisk(
+        bare.wrPerHand,
+        bare.varPerHand,
+        result.oddsOverDistance.thresholdBb,
+      ),
       expectedEvBb,
       expectedEvUsd,
       meanFinalBb,
@@ -145,6 +198,7 @@ export function shiftCashResultByRakeback(
       cvar95Bb: result.stats.cvar95Bb - deltaTotal,
       sharpe:
         result.stats.sdFinalBb > 0 ? meanFinalBb / result.stats.sdFinalBb : 0,
+      sortino: downSigma > 0 ? meanFinalBb / downSigma : 0,
       hourlyEvUsd,
     },
   };

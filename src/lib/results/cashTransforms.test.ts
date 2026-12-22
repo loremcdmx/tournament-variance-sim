@@ -46,4 +46,83 @@ describe("shiftCashResultByRakeback", () => {
       9,
     );
   });
+
+  describe("matches a run of the same seed without rakeback", () => {
+    const rake = { enabled: true, contributedRakeBb100: 10, advertisedRbPct: 30, pvi: 1 };
+    const single = {
+      ...DEFAULT_CASH_INPUT,
+      wrBb100: 4,
+      sdBb100: 90,
+      hands: 20_000,
+      nSimulations: 400,
+      baseSeed: 11,
+      rake,
+    };
+    const mix = {
+      ...single,
+      stakes: [
+        { label: "NL50", wrBb100: 5, sdBb100: 90, bbSize: 1, handShare: 0.5, rake },
+        { label: "NL100", wrBb100: 3, sdBb100: 100, bbSize: 1, handShare: 0.5, rake },
+      ],
+    };
+    const off = <T extends { enabled: boolean }>(r: T) => ({ ...r, enabled: false });
+
+    it.each([
+      ["one stake", single, { ...single, rake: off(rake) }],
+      [
+        "a stake mix",
+        mix,
+        { ...mix, rake: off(rake), stakes: mix.stakes.map((row) => ({ ...row, rake: off(row.rake) })) },
+      ],
+    ])("%s", (_name, withRb, withoutRb) => {
+      const shifted = shiftCashResultByRakeback(simulateCash(withRb), false);
+      const bare = simulateCash(withoutRb);
+      for (const key of [
+        "expectedEvBb",
+        "meanFinalBb",
+        "finalBbP05",
+        "probProfit",
+        "sortino",
+        "sharpe",
+        "riskOfRuinAsymptotic",
+        "minBankrollRoR1pctBb",
+        "minBankrollRoR5pctBb",
+        "minBankrollRoR10pctBb",
+        "kellyBankrollBb",
+        "effectiveWrBb100",
+      ] as const) {
+        expect(shifted.stats[key], key).toBeCloseTo(bare.stats[key], 6);
+      }
+      const last = bare.oddsOverDistance.x.length - 1;
+      expect(shifted.oddsOverDistance.profitShare[last]).toBe(shifted.stats.probProfit);
+      bare.oddsOverDistance.profitShare.forEach((share, j) => {
+        expect(Math.abs(shifted.oddsOverDistance.profitShare[j] - share)).toBeLessThanOrEqual(0.01);
+        expect(
+          Math.abs(
+            shifted.oddsOverDistance.belowThresholdNowShare[j] -
+              bare.oddsOverDistance.belowThresholdNowShare[j],
+          ),
+        ).toBeLessThanOrEqual(0.01);
+      });
+      bare.convergence.mean.forEach((mean, i) => {
+        expect(shifted.convergence.mean[i]).toBeCloseTo(mean, 6);
+        expect(shifted.convergence.seLo[i]).toBeCloseTo(bare.convergence.seLo[i], 6);
+        expect(shifted.convergence.seHi[i]).toBeCloseTo(bare.convergence.seHi[i], 6);
+      });
+      const rowEv = (r: typeof bare) =>
+        r.mixBreakdown?.rows.reduce((sum, row) => sum + row.expectedEvBb, 0) ?? r.stats.expectedEvBb;
+      expect(rowEv(shifted)).toBeCloseTo(shifted.stats.expectedEvBb, 6);
+      expect("withoutRakeback" in shifted.oddsOverDistance).toBe(false);
+      for (const swing of [...shifted.downswings, ...shifted.upswings]) {
+        expect(swing.finalBb).toBe(shifted.finalBb[swing.sampleIndex]);
+      }
+    });
+
+    it("says ruin is certain when rakeback was the whole edge", () => {
+      const shifted = shiftCashResultByRakeback(simulateCash({ ...single, wrBb100: 0 }), false);
+      expect(shifted.stats.riskOfRuinAsymptotic).toBe(1);
+      expect(shifted.stats.minBankrollRoR5pctBb).toBe(Infinity);
+      expect(shifted.stats.kellyBankrollBb).toBe(Infinity);
+    });
+  });
 });

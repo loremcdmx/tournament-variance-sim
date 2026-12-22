@@ -985,6 +985,7 @@ export const CashApp = memo(function CashApp({
                     )
                     .replace("{ev}", fmt.bb(result.stats.expectedEvBb))
                     .replace("{up}", fmt.pct(result.stats.probProfit))}
+                  {result.stats.meanRbEarnedBb > 0 && ` · ${t("cash.done.withRb")}`}
                 </span>
                 {inputsChangedSinceResult && (
                   <span className="font-semibold text-[color:var(--c-warn-fg)]">
