@@ -31,6 +31,55 @@ internal scripts, and other low-signal maintenance are intentionally omitted.
   of the browser's, text fields in the light theme are white rather than grey,
   and every field, button and checkbox shows the same focus ring.
 
+### Audit of 22 December 2026
+
+- Cash results, "Include rakeback" switched off: the odds card, the
+  convergence chart, the EVs of the stake mix, the finals in the swings table,
+  Sortino, and the infinite-horizon risk of ruin, bankrolls and Kelly now drop
+  the rakeback too. They used to keep it, so one screen gave two answers (87 %
+  and 78 % to finish up), and a player whose edge is mostly rakeback was quoted
+  a bankroll several times too small. Drawdowns, streaks, the chance of ever
+  dropping below the limit and the bankroll for the simulated distance still
+  include it, and a line above the results now says so.
+- Cash "Copy CSV" writes negative amounts as numbers. They came with a leading
+  apostrophe, so spreadsheets read them as text and left them out of sums.
+- Cash: switching the stake mix back on after loading another scenario or
+  preset starts from that scenario, not from the rows of the earlier one.
+- Cash: the time shown on the Run button corrects itself after one normal run.
+  A very small first run could leave it at minutes for a run of under a second.
+- Cash: Cmd/Ctrl+Enter in a number field returns the cursor to that field when
+  the run ends, as it already did in tournament mode.
+- Cash in Russian: histogram axes and tooltips use the decimal comma like the
+  rest of the page, and the convergence tooltip says "95% ДИ".
+- Cash: the Bankroll and Ratios boxes no longer stick out of their cards.
+- Cash with a winrate uncertainty set: the infinite-horizon risk of ruin and
+  the 1 / 5 / 10 % bankrolls are averaged over the possible true winrates, as the
+  simulated paths already are. The preset with 1.5 ± 1.5 bb/100 read 44 % risk and
+  a 16,924 BB bankroll for 1 %; it now reads 51 % and ∞, because the chance that
+  its true winrate is zero or below is 16 %. Nothing moves when the uncertainty is 0.
+- Tournament results: a run that ends exactly at zero no longer counts as a
+  profit, and losing exactly the bankroll always counts as ruin. Rounding used to
+  decide it by the stake: a $22 satellite showed 52 % to finish up where the same
+  one at $10 showed 42 %, and ten $1 buy-ins on an $11 bankroll showed 0 % risk
+  instead of 15 %. Satellites, heads-up winner-take-all and very short schedules
+  are affected; some minimum bankrolls elsewhere rise by one cent.
+- Satellites: "Net / session" follows the rakeback switch beside it.
+- Battle Royale leaderboard: a nick that starts like one already in the list
+  ("bob, bobby") can be typed.
+- Switching a row from Battle Royale to another format brings back the fee it had
+  before, as leaving Ocean already did; it used to keep Battle Royale's 8.7 %.
+- Saved presets: the share and delete buttons show up when reached with the
+  keyboard, and are always visible on a touch screen.
+- Satellites: the tooltip of the last bar no longer says a tail was folded into it.
+- Tournament results in Russian: the minimum bankroll in buy-ins is written
+  with a point (143.08 ABI) like every other buy-in figure, and the PrimeDope
+  report groups every number the same way.
+- Long schedules: the page freezes for about half as long when a run finishes or
+  hidden jackpots are switched back on, and following the cursor over the runs
+  chart costs about a third less.
+
+### Audit of 19 November 2026
+
 The entries below come from an audit of the maths and logic on 19 November
 2026 (84 confirmed defects). Where a fix changes what a run samples or prints
 for the same inputs, the entry says for which rows.
