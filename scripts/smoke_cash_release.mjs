@@ -178,12 +178,16 @@ async function assertNoBadTokens(page, label) {
   }
 }
 
+function diagnosticsCard(page) {
+  return page.locator("details").filter({ hasText: "Диагностика симуляции" });
+}
+
 async function assertNoOverlap(page) {
   const econCard = page
     .locator("div.data-surface-card")
     .filter({ has: page.getByText("Экономика") })
     .first();
-  const diagCard = page.locator("details.data-surface-card").first();
+  const diagCard = diagnosticsCard(page);
   const econBox = await econCard.boundingBox();
   const diagBox = await diagCard.boundingBox();
   if (!econBox || !diagBox) {
@@ -326,9 +330,7 @@ const scenarios = [
       await page.getByText("Ожидаемый EV").waitFor({ state: "visible" });
       await assertNoBadTokens(page, "desktop-default");
       await assertNoOverlap(page);
-      const diagnosticsOpen = await page
-        .locator("details.data-surface-card")
-        .first()
+      const diagnosticsOpen = await diagnosticsCard(page)
         .evaluate((el) => el.hasAttribute("open"));
       await page.screenshot({
         path: resolve(OUT_DIR, "desktop-default.png"),
@@ -352,13 +354,15 @@ const scenarios = [
         .getByText("Перед запуском движок перенормирует её к 1.00.")
         .waitFor({ state: "visible" });
       await runCashSimulation(page);
-      await page.getByText("Из чего собирается микс").waitFor({
-        state: "visible",
-      });
-      await page.getByText("NL100").waitFor({ state: "visible" });
-      await page.getByText("NL200").waitFor({ state: "visible" });
+      const mix = page
+        .locator("div.data-surface-card")
+        .filter({ has: page.getByText("Из чего собирается микс") })
+        .last();
+      await mix.waitFor({ state: "visible" });
+      await mix.getByText("NL100", { exact: true }).first().waitFor({ state: "visible" });
+      await mix.getByText("NL200", { exact: true }).first().waitFor({ state: "visible" });
       await page.getByText(/250 BB/).first().waitFor({ state: "visible" });
-      await page.getByRole("button", { name: "$" }).click();
+      await page.getByRole("button", { name: "$", exact: true }).last().click();
       await page.getByText(/\$250/).first().waitFor({ state: "visible" });
       await assertNoBadTokens(page, "desktop-mixed-renorm");
       await assertNoOverlap(page);
