@@ -1158,7 +1158,7 @@ export default function Home() {
                         onClick={() => onLoadUserPreset(p)}
                         className="flex w-full flex-col items-start gap-2 text-left"
                       >
-                        <div className="flex w-full items-center justify-between">
+                        <div className="flex w-full items-center justify-between [@media(hover:none)]:pr-9">
                           <span
                             className={`font-mono text-[10px] uppercase tracking-wider ${
                               active
