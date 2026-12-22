@@ -1,6 +1,6 @@
 import { selectSortedRanks } from "@/lib/sim/orderStatistics";
 import { buildSchedulePassOrder } from "@/lib/sim/schedulePassOrder";
-import { histogramOf } from "@/lib/sim/simNumerics";
+import { countProfits, histogramOf, moneyTieEps } from "@/lib/sim/simNumerics";
 import type { SimulationResult, TournamentRow } from "@/lib/sim/types";
 
 // Ocean marks inherited jackpot ancestry. On long runs almost every sample
@@ -167,11 +167,8 @@ export function shiftResultByRakeback(
   // avoids a 0.1pp mismatch between them on real runs.
   let probProfit = Math.max(0, Math.min(1, 1 - cumBelow / totalCount));
   if (finalProfits && finalProfits.length > 0) {
-    let up = 0;
-    for (let s = 0; s < finalProfits.length; s++) {
-      if (finalProfits[s] > 0) up++;
-    }
-    probProfit = up / finalProfits.length;
+    const tieEps = moneyTieEps(result.totalBuyIn, result.tournamentsPerSample);
+    probProfit = countProfits(finalProfits, tieEps) / finalProfits.length;
   }
 
   // The stored bust mask belongs to the original paths. Removing RB can

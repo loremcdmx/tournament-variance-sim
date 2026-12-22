@@ -7,7 +7,7 @@
  */
 import type { BuildProgressCb } from "./engineTypes";
 import { selectQuantilesFromCopy } from "./orderStatistics";
-import { countProfits, normalCdf } from "./simNumerics";
+import { countProfits, moneyTieEps, normalCdf } from "./simNumerics";
 
 /** The smallest whole cent strictly above `value`: `x * 100` can land just
  *  under its integer (18.4 * 100 = 1839.9999999999998), and the plain
@@ -133,7 +133,8 @@ export function computeScalarStats(
   const sharpe = stdDev > 0 ? mean / stdDev : 0;
   const sortino = downSigma > 0 ? mean / downSigma : 0;
 
-  const profitCount = countProfits(finalProfits);
+  const tieEps = moneyTieEps(totalBuyIn, N);
+  const profitCount = countProfits(finalProfits, tieEps);
   const probProfit = profitCount / S;
 
   // VaR/CVaR at 95 / 99 — positive numbers (losses)
@@ -262,7 +263,7 @@ export function computeScalarStats(
   const historicalFromThreshold = (threshold: number): number =>
     // Ruin includes equality. Quote a cent amount strictly above the loss
     // threshold so tied samples cannot invalidate the advertised risk bound.
-    threshold > 0 ? centAbove(threshold) : 0;
+    threshold > tieEps ? centAbove(threshold + tieEps) : 0;
   const minBankrollRoR50pct = historicalFromThreshold(rorPicked[0]);
   const minBankrollRoR15pct = historicalFromThreshold(rorPicked[1]);
   const minBankrollRoR5pct = historicalFromThreshold(rorPicked[2]);
@@ -270,7 +271,7 @@ export function computeScalarStats(
   // "Runs that never dipped below 0" — fraction of samples whose running
   // minimum profit stayed non-negative over the entire schedule.
   let neverBelowZero = 0;
-  for (let s = 0; s < S; s++) if (runningMins[s] >= 0) neverBelowZero++;
+  for (let s = 0; s < S; s++) if (runningMins[s] >= -tieEps) neverBelowZero++;
   const neverBelowZeroFrac = neverBelowZero / S;
   // probProfit counts end-of-schedule profit even for runs that touched
   // −bankroll on the way (the hot loop flags ruin and keeps playing). This
@@ -280,9 +281,9 @@ export function computeScalarStats(
   const neverBustedMask = new Uint8Array(bankroll > 0 ? S : 0);
   if (bankroll > 0) {
     for (let s = 0; s < S; s++) {
-      const neverBusted = runningMins[s] > -bankroll;
+      const neverBusted = runningMins[s] > -bankroll + tieEps;
       if (neverBusted) neverBustedMask[s] = 1;
-      if (finalProfits[s] > 0 && neverBusted) upNeverBusted++;
+      if (finalProfits[s] > tieEps && neverBusted) upNeverBusted++;
     }
   }
   const probUpNeverBusted = bankroll > 0 ? upNeverBusted / S : null;

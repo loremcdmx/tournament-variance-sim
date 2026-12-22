@@ -75,9 +75,22 @@ export function normalCdf(z: number): number {
   return 0.5 * (1 + sign * y);
 }
 
-export function countProfits(arr: Float64Array): number {
+/**
+ * Float tie tolerance for money, relative to the ticket so it scales with the
+ * stakes. Prizes and costs are whole cents, but a run that ends exactly at zero
+ * or loses exactly the bankroll sums to ~1e-13 on either side of it, and the
+ * side depends on the stake.
+ */
+export const MONEY_TIE_TOLERANCE = 1e-9;
+
+/** Tie tolerance of a whole run: `MONEY_TIE_TOLERANCE` of its average ticket. */
+export function moneyTieEps(totalCost: number, tournaments: number): number {
+  return tournaments > 0 ? MONEY_TIE_TOLERANCE * (totalCost / tournaments) : 0;
+}
+
+export function countProfits(arr: ArrayLike<number>, tieEps: number): number {
   let n = 0;
-  for (let i = 0; i < arr.length; i++) if (arr[i] > 0) n++;
+  for (let i = 0; i < arr.length; i++) if (arr[i] > tieEps) n++;
   return n;
 }
 
