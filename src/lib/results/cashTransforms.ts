@@ -7,9 +7,9 @@
  * the closed-form (infinite-horizon) bankroll figures in ~1 ms without
  * re-running Monte Carlo. What depends on the order of wins and losses inside a
  * path stays as simulated, since RB moves troughs and peaks nonlinearly:
- * drawdowns, upswings, streaks, "ever below" shares and the empirical
- * bankrolls. The shares of paths that never dipped are dropped: they are parts
- * of the shifted chance to finish up and could exceed it. Mirrors MTT's `shiftResultByRakeback` in `trajectoryTransforms.ts`.
+ * drawdowns, upswings, streaks and the empirical bankrolls. The shares of paths
+ * that ever or never dipped are dropped: they are nested with the shifted
+ * chances to finish up or below the line and could contradict them. Mirrors MTT's `shiftResultByRakeback` in `trajectoryTransforms.ts`.
  */
 import {
   cashAsymptoticRisk,
@@ -189,6 +189,7 @@ export function shiftCashResultByRakeback(
       probLoss: lossCount / S,
       neverBelowZeroFrac: null,
       probUpNeverBelowThreshold: null,
+      probBelowThresholdEver: null,
       var95Bb: -picked[2],
       cvar95Bb: result.stats.cvar95Bb - deltaTotal,
       sharpe:

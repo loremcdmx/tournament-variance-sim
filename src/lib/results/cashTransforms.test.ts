@@ -146,7 +146,7 @@ describe("shiftCashResultByRakeback", () => {
       }
     });
 
-    it("drops the never-dipped shares, which could exceed the chance to finish up", () => {
+    it("drops the shares of the whole path, which could contradict the shifted odds", () => {
       const withRb = simulateCash({
         ...single,
         wrBb100: -8,
@@ -158,6 +158,9 @@ describe("shiftCashResultByRakeback", () => {
       expect(withRb.stats.probUpNeverBelowThreshold).toBeGreaterThan(shifted.stats.probProfit);
       expect(shifted.stats.probUpNeverBelowThreshold).toBeNull();
       expect(shifted.stats.neverBelowZeroFrac).toBeNull();
+      const belowNow = shifted.oddsOverDistance.belowThresholdNowShare;
+      expect(belowNow[belowNow.length - 1]).toBeGreaterThan(withRb.stats.probBelowThresholdEver!);
+      expect(shifted.stats.probBelowThresholdEver).toBeNull();
     });
 
     it("says ruin is certain when rakeback was the whole edge", () => {

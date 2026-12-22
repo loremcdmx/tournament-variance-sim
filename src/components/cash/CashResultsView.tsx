@@ -246,8 +246,8 @@ export function CashResultsView({
         "{threshold}",
         riskThresholdLabel,
       ),
-      value: fmtPct(s.probBelowThresholdEver),
-      tone: s.probBelowThresholdEver > 0.05 ? "neg" : undefined,
+      value: fmtPctOrDash(s.probBelowThresholdEver),
+      tone: (s.probBelowThresholdEver ?? 0) > 0.05 ? "neg" : undefined,
       tip: t("cash.summary.probBelowThresholdEver.tip"),
     },
     {

@@ -313,7 +313,7 @@ function SummaryPill({
         background: meta.badgeBg,
       }}
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <span className="flex items-center gap-1 text-[10px] uppercase tracking-[0.12em] text-[color:var(--color-fg-muted)]">
           {label}
           {tip && (
@@ -330,7 +330,7 @@ function SummaryPill({
             </button>
           )}
         </span>
-        <span className={`font-mono text-[13px] font-semibold tabular-nums ${toneClass}`}>
+        <span className={`ml-auto font-mono text-[13px] font-semibold tabular-nums ${toneClass}`}>
           {value}
         </span>
       </div>

@@ -3282,8 +3282,8 @@ export const DICT = {
     ru: "Линейно сдвигает EV, траектории, шансы и распределение финала; просадки и стрики остаются из симуляции.",
   },
   "cash.results.rbExcluded": {
-    en: "Rakeback is excluded. Still counted with it: drawdowns, upswings, streaks, the chance of ever dropping below the limit, and the bankroll for this distance.",
-    ru: "Рейкбек не учтён. С ним по-прежнему посчитаны просадки, апсвинги, стрики, шанс хоть раз уйти ниже лимита и банкролл на эту дистанцию.",
+    en: "Rakeback is excluded. Still counted with it: drawdowns, upswings, streaks and the bankroll for this distance. Chances that depend on the whole path show a dash.",
+    ru: "Рейкбек не учтён. С ним по-прежнему посчитаны просадки, апсвинги, стрики и банкролл на эту дистанцию. Шансы, для которых важен весь путь, показаны прочерком.",
   },
   "cash.results.bankrollTitle": { en: "Bankroll & Risk Sizing", ru: "Банкролл и риск-менеджмент" },
   "cash.results.bankrollNote": {
@@ -3291,8 +3291,8 @@ export const DICT = {
     ru: "Точные банкроллы для бесконечной дистанции рядом с эмпирическими требованиями на выбранной дистанции.",
   },
   "cash.results.wrUncertaintyNote": {
-    en: "The ∞ figures allow for the winrate uncertainty: the chance that your true winrate is zero or below is {p}. When that is not under the target risk, no bankroll is enough and the row shows ∞. Kelly takes the winrate as entered.",
-    ru: "Цифры для ∞ учитывают погрешность винрейта: шанс, что настоящий винрейт не выше нуля, — {p}. Если он не ниже целевого риска, не хватит никакого банкролла, и в строке стоит ∞. Келли посчитан по введённому винрейту.",
+    en: "The ∞ figures allow for the winrate uncertainty: the chance that your true winrate is zero or below is {p}. When that is not under the target risk, no bankroll is enough and the row shows ∞. Kelly ignores this uncertainty.",
+    ru: "Цифры для ∞ учитывают погрешность винрейта: шанс, что настоящий винрейт не выше нуля, — {p}. Если он не ниже целевого риска, не хватит никакого банкролла, и в строке стоит ∞. Келли эту погрешность не учитывает.",
   },
   "cash.results.br.ror1": { en: "1% RoR (∞)", ru: "1% RoR (∞)" },
   "cash.results.br.ror5": { en: "5% RoR (∞)", ru: "5% RoR (∞)" },
