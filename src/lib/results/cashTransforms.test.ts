@@ -65,14 +65,33 @@ describe("shiftCashResultByRakeback", () => {
         { label: "NL100", wrBb100: 3, sdBb100: 100, bbSize: 1, handShare: 0.5, rake },
       ],
     };
+    const unevenMix = {
+      ...single,
+      wrBb100: 0,
+      stakes: [
+        {
+          label: "NL50", wrBb100: 0, sdBb100: 90, bbSize: 1, handShare: 0.5,
+          rake: { ...rake, contributedRakeBb100: 20, advertisedRbPct: 60 },
+        },
+        {
+          label: "NL100", wrBb100: 0, sdBb100: 100, bbSize: 2, handShare: 0.5,
+          rake: { ...rake, contributedRakeBb100: 2, advertisedRbPct: 10 },
+        },
+      ],
+    };
     const off = <T extends { enabled: boolean }>(r: T) => ({ ...r, enabled: false });
+    const mixOff = (m: typeof mix) => ({
+      ...m, rake: off(rake), stakes: m.stakes.map((row) => ({ ...row, rake: off(row.rake) })),
+    });
 
     it.each([
       ["one stake", single, { ...single, rake: off(rake) }],
+      ["a stake mix", mix, mixOff(mix)],
+      ["a mix with different rakeback per row", unevenMix, mixOff(unevenMix)],
       [
-        "a stake mix",
-        mix,
-        { ...mix, rake: off(rake), stakes: mix.stakes.map((row) => ({ ...row, rake: off(row.rake) })) },
+        "the same over a short distance",
+        { ...unevenMix, hands: 1_000 },
+        mixOff({ ...unevenMix, hands: 1_000 }),
       ],
     ])("%s", (_name, withRb, withoutRb) => {
       const shifted = shiftCashResultByRakeback(simulateCash(withRb), false);
@@ -95,15 +114,24 @@ describe("shiftCashResultByRakeback", () => {
       }
       const last = bare.oddsOverDistance.x.length - 1;
       expect(shifted.oddsOverDistance.profitShare[last]).toBe(shifted.stats.probProfit);
-      bare.oddsOverDistance.profitShare.forEach((share, j) => {
-        expect(Math.abs(shifted.oddsOverDistance.profitShare[j] - share)).toBeLessThanOrEqual(0.01);
+      expect([...shifted.oddsOverDistance.profitShare]).toEqual([
+        ...bare.oddsOverDistance.profitShare,
+      ]);
+      expect([...shifted.oddsOverDistance.belowThresholdNowShare]).toEqual([
+        ...bare.oddsOverDistance.belowThresholdNowShare,
+      ]);
+      const furthest = (a: Float64Array, b: Float64Array) =>
+        a.reduce((max, v, i) => Math.max(max, Math.abs(v - b[i])), 0);
+      for (const key of ["mean", "p05", "p95", "min", "max"] as const) {
+        expect(furthest(shifted.envelopes[key], bare.envelopes[key]), key).toBeLessThan(1e-6);
         expect(
-          Math.abs(
-            shifted.oddsOverDistance.belowThresholdNowShare[j] -
-              bare.oddsOverDistance.belowThresholdNowShare[j],
-          ),
-        ).toBeLessThanOrEqual(0.01);
-      });
+          furthest(shifted.hiResEnvelopes[key], bare.hiResEnvelopes[key]),
+          `hi-res ${key}`,
+        ).toBeLessThan(1e-6);
+      }
+      expect(
+        furthest(shifted.samplePaths.paths[0], bare.samplePaths.paths[0]),
+      ).toBeLessThan(1e-6);
       bare.convergence.mean.forEach((mean, i) => {
         expect(shifted.convergence.mean[i]).toBeCloseTo(mean, 6);
         expect(shifted.convergence.seLo[i]).toBeCloseTo(bare.convergence.seLo[i], 6);
@@ -116,6 +144,20 @@ describe("shiftCashResultByRakeback", () => {
       for (const swing of [...shifted.downswings, ...shifted.upswings]) {
         expect(swing.finalBb).toBe(shifted.finalBb[swing.sampleIndex]);
       }
+    });
+
+    it("drops the never-dipped shares, which could exceed the chance to finish up", () => {
+      const withRb = simulateCash({
+        ...single,
+        wrBb100: -8,
+        hands: 100_000,
+        rake: { ...rake, contributedRakeBb100: 20, advertisedRbPct: 60 },
+        riskBlock: { thresholdBb: 10_000 },
+      });
+      const shifted = shiftCashResultByRakeback(withRb, false);
+      expect(withRb.stats.probUpNeverBelowThreshold).toBeGreaterThan(shifted.stats.probProfit);
+      expect(shifted.stats.probUpNeverBelowThreshold).toBeNull();
+      expect(shifted.stats.neverBelowZeroFrac).toBeNull();
     });
 
     it("says ruin is certain when rakeback was the whole edge", () => {

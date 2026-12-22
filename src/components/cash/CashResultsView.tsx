@@ -117,6 +117,7 @@ export function CashResultsView({
   const hasWrUncertainty = (result.echoInput.wrStdErr ?? 0) > 0;
 
   const fmtPct = fmt.pct;
+  const fmtPctOrDash = (v: number | null) => (v === null ? "—" : fmtPct(v));
   const fmtMoney = (vBb: number) => fmt.money(vBb, moneyUnit, bb);
   const fmtMoneyOrInf = (vBb: number) =>
     Number.isFinite(vBb) ? fmtMoney(vBb) : "∞";
@@ -358,11 +359,11 @@ export function CashResultsView({
     },
     {
       label: t("cash.results.br.neverBelowZero"),
-      value: fmtPct(s.neverBelowZeroFrac),
+      value: fmtPctOrDash(s.neverBelowZeroFrac),
     },
     {
       label: t("cash.results.br.upNeverRisk"),
-      value: fmtPct(s.probUpNeverBelowThreshold),
+      value: fmtPctOrDash(s.probUpNeverBelowThreshold),
     },
   ];
 

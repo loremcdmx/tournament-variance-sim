@@ -269,10 +269,13 @@ export interface CashResult {
     probProfit: number;
     /** P(final < 0). */
     probLoss: number;
-    /** Share of paths whose running minimum stayed >= 0 over the whole horizon. */
-    neverBelowZeroFrac: number;
-    /** Share of paths that finished > 0 AND never touched <= -thresholdBb. */
-    probUpNeverBelowThreshold: number;
+    /** Share of paths whose running minimum stayed >= 0 over the whole horizon.
+     *  Null in the view without rakeback: troughs are only known with it, and the
+     *  figure could exceed the shifted chance to finish up that contains it. */
+    neverBelowZeroFrac: number | null;
+    /** Share of paths that finished > 0 AND never touched <= -thresholdBb.
+     *  Null in the view without rakeback, for the same reason. */
+    probUpNeverBelowThreshold: number | null;
     /** Share of paths whose running minimum touched `<= -thresholdBb`
      *  WITHIN the simulated horizon. This is finite-horizon RoR and
      *  underestimates the asymptotic risk on short samples. See

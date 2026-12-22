@@ -3282,8 +3282,8 @@ export const DICT = {
     ru: "Линейно сдвигает EV, траектории, шансы и распределение финала; просадки и стрики остаются из симуляции.",
   },
   "cash.results.rbExcluded": {
-    en: "Rakeback is excluded. Still counted with it: drawdowns, streaks, the chance of ever dropping below the limit, and the bankroll for this distance.",
-    ru: "Рейкбек не учтён. С ним по-прежнему посчитаны просадки, стрики, шанс хоть раз уйти ниже лимита и банкролл на эту дистанцию.",
+    en: "Rakeback is excluded. Still counted with it: drawdowns, upswings, streaks, the chance of ever dropping below the limit, and the bankroll for this distance.",
+    ru: "Рейкбек не учтён. С ним по-прежнему посчитаны просадки, апсвинги, стрики, шанс хоть раз уйти ниже лимита и банкролл на эту дистанцию.",
   },
   "cash.results.bankrollTitle": { en: "Bankroll & Risk Sizing", ru: "Банкролл и риск-менеджмент" },
   "cash.results.bankrollNote": {

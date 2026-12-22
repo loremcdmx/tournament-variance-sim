@@ -384,6 +384,62 @@ export function compileStakeSchedule(input: CashInput): CompiledStakeSchedule {
   return { rows: compiledRows, segments };
 }
 
+/**
+ * Rakeback earned by each hand of `handIdx` (ascending), in reference bb. Rows
+ * of a stake mix pay different rakeback and take turns in blocks, so the share
+ * earned mid-way is not `total · hand / hands`.
+ */
+export function cumulativeRakebackBb(
+  input: CashInput,
+  handIdx: ArrayLike<number>,
+): Float64Array {
+  const { rows, segments } = compileStakeSchedule(input);
+  const out = new Float64Array(handIdx.length);
+  let segIx = 0;
+  let segStart = 0;
+  let earned = 0;
+  for (let j = 0; j < handIdx.length; j++) {
+    const hand = handIdx[j];
+    while (segIx < segments.length - 1 && segments[segIx].endHand <= hand) {
+      const { rowIx, endHand } = segments[segIx];
+      earned += rows[rowIx].rbPerHand * (endHand - segStart);
+      segStart = endHand;
+      segIx++;
+    }
+    out[j] = earned + rows[segments[segIx].rowIx].rbPerHand * (hand - segStart);
+  }
+  return out;
+}
+
+/** Checkpoint envelopes on the trajectory grid, kept inside its pointwise extremes. */
+export function upsampleCashEnvelopes(
+  env: CashEnvelopes,
+  xHi: Int32Array,
+  hiResMin: Float64Array,
+  hiResMax: Float64Array,
+): CashEnvelopes {
+  const upsampleClamp = (src: Float64Array): Float64Array => {
+    const up = upsampleToGrid(src, env.x, xHi);
+    for (let j = 0; j < xHi.length; j++) {
+      if (up[j] < hiResMin[j]) up[j] = hiResMin[j];
+      else if (up[j] > hiResMax[j]) up[j] = hiResMax[j];
+    }
+    return up;
+  };
+  return {
+    x: xHi,
+    mean: upsampleClamp(env.mean),
+    p05: upsampleClamp(env.p05),
+    p95: upsampleClamp(env.p95),
+    p15: upsampleClamp(env.p15),
+    p85: upsampleClamp(env.p85),
+    p025: upsampleClamp(env.p025),
+    p975: upsampleClamp(env.p975),
+    min: hiResMin,
+    max: hiResMax,
+  };
+}
+
 // Envelope columns: O(S) selection per column via Floyd-Rivest.
 const ENV_K = 80;
 // Hi-res sample-path checkpoints: ~one chart pixel at 2k+ resolution.
@@ -913,12 +969,9 @@ export function buildCashResult(
   const envMax = new Float64Array(envK1);
   const profitShare = new Float64Array(envK1);
   const belowThresholdNowShare = new Float64Array(envK1);
-  const earnedRb = compileStakeSchedule(input).rows.reduce(
-    (sum, row) => sum + row.totalRbRefBb,
-    0,
-  );
+  const rbByCheckpoint = cumulativeRakebackBb(input, envGrid.checkpointIdx);
   const withoutRakeback =
-    earnedRb > 0
+    rbByCheckpoint[envK1 - 1] > 0
       ? {
           profitShare: new Float64Array(envK1),
           belowThresholdNowShare: new Float64Array(envK1),
@@ -960,7 +1013,7 @@ export function buildCashResult(
     profitShare[j] = profitCount / S;
     belowThresholdNowShare[j] = belowThresholdNowCount / S;
     if (withoutRakeback) {
-      const rbSoFar = (earnedRb * envGrid.checkpointIdx[j]) / input.hands;
+      const rbSoFar = rbByCheckpoint[j];
       let profit = 0;
       let below = 0;
       for (let s = 0; s < S; s++) {
@@ -1086,26 +1139,7 @@ export function buildCashResult(
     max: envMax,
   };
 
-  const upsampleClamp = (src: Float64Array): Float64Array => {
-    const up = upsampleToGrid(src, envGrid.checkpointIdx, xHi);
-    for (let j = 0; j < hiLen; j++) {
-      if (up[j] < hiResMin[j]) up[j] = hiResMin[j];
-      else if (up[j] > hiResMax[j]) up[j] = hiResMax[j];
-    }
-    return up;
-  };
-  const hiResEnvelopes: CashEnvelopes = {
-    x: xHi,
-    mean: upsampleClamp(mean_),
-    p05: upsampleClamp(p05),
-    p95: upsampleClamp(p95),
-    p15: upsampleClamp(p15),
-    p85: upsampleClamp(p85),
-    p025: upsampleClamp(p025),
-    p975: upsampleClamp(p975),
-    min: hiResMin,
-    max: hiResMax,
-  };
+  const hiResEnvelopes = upsampleCashEnvelopes(envelopes, xHi, hiResMin, hiResMax);
 
   // Scalar stats (selection-based, no full sorts) ----------------------------
   let sumFinal = 0;
