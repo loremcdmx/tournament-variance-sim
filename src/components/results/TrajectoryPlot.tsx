@@ -30,7 +30,7 @@ import {
   DEFAULT_REF_LINES,
   type RefLineConfig,
 } from "@/lib/results/refLines";
-import { visualDistanceToSeries } from "@/lib/results/trajectoryHitTest";
+import { createSeriesHitTest } from "@/lib/results/trajectoryHitTest";
 import {
   formatTailPercent,
   trajectoryEvLegend,
@@ -318,7 +318,9 @@ export function TrajectoryPlot({
   let nearestVisualVal = 0;
   if (cursor && idx != null) {
     let bestDist = Infinity;
-    let bestVisualPxDist = Infinity;
+    // A line past the wider hit radius can never win, so it is not measured.
+    let bestVisualPxDist = Math.max(TRAJECTORY_BAND_HIT_PX, TRAJECTORY_PATH_HIT_PX) + 1e-6;
+    const distanceTo = createSeriesHitTest(cursor, assets.data[0] as ArrayLike<number>);
     for (const line of assets.mainLines) {
       if (line.kind === "path") {
         if (!isPathVisible(line.rank ?? 0)) continue;
@@ -352,11 +354,7 @@ export function TrajectoryPlot({
         line.kind === "worst" ||
         line.kind === "band";
       if (isHighlightable) {
-        const pxDist = visualDistanceToSeries(
-          cursor,
-          assets.data[0] as ArrayLike<number>,
-          arr,
-        );
+        const pxDist = distanceTo(arr, bestVisualPxDist);
         if (pxDist < bestVisualPxDist) {
           bestVisualPxDist = pxDist;
           nearestVisual = line;
