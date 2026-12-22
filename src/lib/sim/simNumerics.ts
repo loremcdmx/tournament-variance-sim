@@ -101,10 +101,11 @@ export function expTiltedNormalCdf(expArg: number, z: number, combinedExp: numbe
 /**
  * Float tie tolerance for money, relative to the ticket so it scales with the
  * stakes. Prizes and costs are whole cents, but a run that ends exactly at zero
- * or loses exactly the bankroll sums to ~1e-13 on either side of it, and the
- * side depends on the stake.
+ * or loses exactly the bankroll sums to a residue on either side of it, and the
+ * side depends on the stake. The residue grows faster than the distance: about
+ * 2e-9 of the ticket after 200 000 tournaments.
  */
-export const MONEY_TIE_TOLERANCE = 1e-9;
+export const MONEY_TIE_TOLERANCE = 1e-7;
 
 /** Tie tolerance of a whole run: `MONEY_TIE_TOLERANCE` of its average ticket. */
 export function moneyTieEps(totalCost: number, tournaments: number): number {
