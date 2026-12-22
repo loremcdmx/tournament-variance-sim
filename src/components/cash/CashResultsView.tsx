@@ -548,7 +548,7 @@ export function CashResultsView({
 
       {/* Bankroll & Risk Sizing + Distribution & Risk Ratios (MTT parity) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card className="data-surface-card p-4">
+        <Card className="data-surface-card flex flex-col p-4">
           <ChartTitle
             suit="club"
             title={t("cash.results.bankrollTitle")}
@@ -564,7 +564,7 @@ export function CashResultsView({
             </p>
           )}
         </Card>
-        <Card className="data-surface-card p-4">
+        <Card className="data-surface-card flex flex-col p-4">
           <ChartTitle
             suit="spade"
             title={t("cash.results.advancedTitle")}

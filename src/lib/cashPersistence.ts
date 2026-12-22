@@ -158,8 +158,9 @@ export function removeCashUserPreset(
 function csvCell(value: string | number): string {
   const raw = String(value);
   // Neutralize spreadsheet formula prefixes (=, +, -, @) when exporting text.
-  const safe =
-    typeof value === "string" && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  // A plain negative amount is not a formula: quoted, it would import as text.
+  const isAmount = typeof value === "number" || /^-\d+(\.\d+)?$/.test(raw);
+  const safe = !isAmount && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 

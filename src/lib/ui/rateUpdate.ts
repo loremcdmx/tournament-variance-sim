@@ -50,6 +50,8 @@ export interface RateUpdateInput {
   /** The slow observation the previous run left behind (`pendingHigh` of its
    *  outcome), or `null` when it left none. */
   pendingHigh?: number | null;
+  /** Runs shorter than this teach nothing. */
+  minObservationMs?: number;
 }
 
 export interface RateUpdateOutcome {
@@ -71,6 +73,7 @@ export function computeNextRate(input: RateUpdateInput): RateUpdateOutcome {
     outlierFactor = RATE_OUTLIER_FACTOR,
     emaWeight = RATE_EMA_WEIGHT,
     pendingHigh = null,
+    minObservationMs = RATE_MIN_OBSERVATION_MS,
   } = input;
 
   if (
@@ -81,7 +84,7 @@ export function computeNextRate(input: RateUpdateInput): RateUpdateOutcome {
   ) {
     return { nextRate: null, reason: "invalid" };
   }
-  if (elapsedMs < RATE_MIN_OBSERVATION_MS) {
+  if (elapsedMs < minObservationMs) {
     return { nextRate: null, reason: "too-short" };
   }
   const observed = elapsedMs / work;

@@ -1,5 +1,6 @@
 import type { DictKey } from "@/lib/i18n/dict";
 import { fmt } from "@/lib/results/formatters";
+import { computeNextRate, type RateUpdateOutcome } from "@/lib/ui/rateUpdate";
 
 /** `detail` is null for a failure the browser reported without any message (a worker that never loaded). */
 export interface CashRunError {
@@ -54,4 +55,28 @@ export function cashRunErrorText(
 
 export function workerFailureDetail(e: { message?: unknown }): string | null {
   return typeof e.message === "string" && e.message.trim() ? e.message : null;
+}
+
+// A default cash run takes a few hundred ms, so the MTT floor would never teach.
+const MIN_RATE_RUN_MS = 40;
+// Under this many simulated hands the time is worker start-up, not hands.
+const MIN_RATE_HANDS = 20_000_000;
+
+/** What a finished run teaches the ETA cache, in ms per simulated hand. */
+export function learnCashRate(run: {
+  elapsedMs: number;
+  totalHands: number;
+  prevRate: number | null;
+  pendingHigh: number | null;
+}): RateUpdateOutcome {
+  if (run.totalHands < MIN_RATE_HANDS) {
+    return { nextRate: null, reason: "too-short" };
+  }
+  return computeNextRate({
+    elapsedMs: run.elapsedMs,
+    work: run.totalHands,
+    prevRate: run.prevRate,
+    pendingHigh: run.pendingHigh,
+    minObservationMs: MIN_RATE_RUN_MS,
+  });
 }

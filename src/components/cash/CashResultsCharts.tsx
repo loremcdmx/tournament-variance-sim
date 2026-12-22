@@ -1268,20 +1268,31 @@ function RunModeToggle({
   );
 }
 
-function compactHistValue(v: number, unit: string): string {
+function oneDecimal(v: number, numberLocale: string): string {
+  return v.toLocaleString(numberLocale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+}
+
+export function compactHistValue(
+  v: number,
+  unit: string,
+  numberLocale: string,
+): string {
   const sign = v < 0 ? "−" : "";
   const abs = Math.abs(v);
   const body =
     abs >= 1_000_000
-      ? `${(abs / 1_000_000).toFixed(1)}M`
+      ? `${oneDecimal(abs / 1_000_000, numberLocale)}M`
       : abs >= 10_000
         ? `${Math.round(abs / 1_000)}k`
         : abs >= 1_000
-          ? `${(abs / 1_000).toFixed(1)}k`
+          ? `${oneDecimal(abs / 1_000, numberLocale)}k`
           : abs === 0
             ? "0"
             : abs < 10
-              ? abs.toFixed(1)
+              ? oneDecimal(abs, numberLocale)
               : String(Math.round(abs));
   if (unit === "$") return `${sign}$${body}`;
   return `${sign}${body}`;
@@ -1354,16 +1365,18 @@ export function HistogramChart({
         {
           ...axes[0],
           values: (_u: uPlot, splits: number[]) =>
-            splits.map((v) => compactHistValue(v, xLabel)),
+            splits.map((v) => compactHistValue(v, xLabel, numberLocale)),
         },
         {
           ...axes[1],
           values: (_u: uPlot, splits: number[]) =>
-            splits.map((v) => `${v >= 10 ? Math.round(v) : v.toFixed(1)}%`),
+            splits.map(
+              (v) => `${v >= 10 ? Math.round(v) : oneDecimal(v, numberLocale)}%`,
+            ),
         },
       ],
     };
-  }, [colors.fill, colors.stroke, theme, xLabel]);
+  }, [colors.fill, colors.stroke, theme, xLabel, numberLocale]);
 
   const idx = cursor?.idx;
   const hoveredBin =
@@ -1393,18 +1406,14 @@ export function HistogramChart({
                 {t("cash.chart.hist.range")}
               </span>
               <span className="text-right font-mono font-semibold text-[color:var(--color-fg)]">
-                {compactHistValue(hoveredBin.lo, xLabel)} ..{" "}
-                {compactHistValue(hoveredBin.hi, xLabel)}
+                {compactHistValue(hoveredBin.lo, xLabel, numberLocale)} ..{" "}
+                {compactHistValue(hoveredBin.hi, xLabel, numberLocale)}
               </span>
               <span className="text-[color:var(--color-fg-dim)]">
                 {t("cash.chart.hist.share")}
               </span>
               <span className="text-right font-mono font-semibold text-[color:var(--color-fg)]">
-                {hoveredBin.sharePct.toLocaleString(numberLocale, {
-                  minimumFractionDigits: 1,
-                  maximumFractionDigits: 1,
-                })}
-                %
+                {oneDecimal(hoveredBin.sharePct, numberLocale)}%
               </span>
               <span className="text-[color:var(--color-fg-dim)]">
                 {t("cash.chart.hist.count")}
@@ -1416,11 +1425,7 @@ export function HistogramChart({
                 {t("cash.chart.hist.cum")}
               </span>
               <span className="text-right font-mono text-[color:var(--color-fg-muted)]">
-                {hoveredBin.cumPct.toLocaleString(numberLocale, {
-                  minimumFractionDigits: 1,
-                  maximumFractionDigits: 1,
-                })}
-                %
+                {oneDecimal(hoveredBin.cumPct, numberLocale)}%
               </span>
             </div>
           </div>
@@ -1672,7 +1677,9 @@ export function CashConvergenceChart({ result }: { result: CashResult }) {
               <span className="text-right font-mono font-semibold text-[color:var(--color-fg)]">
                 {fmt.winrate(hover.mean)}
               </span>
-              <span className="text-[color:var(--color-fg-dim)]">95% CI</span>
+              <span className="text-[color:var(--color-fg-dim)]">
+                {t("cash.chart.conv.ci")}
+              </span>
               <span className="text-right font-mono text-[color:var(--color-fg-muted)]">
                 {fmt.winrate(hover.lo)} .. {fmt.winrate(hover.hi)}
               </span>

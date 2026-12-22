@@ -357,7 +357,7 @@ export function DetailList({
   const meta = CASH_ACCENT_META[accent];
   return (
     <div
-      className="flex h-full flex-col gap-3 rounded-sm border p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
+      className="flex flex-1 flex-col gap-3 rounded-sm border p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
       style={{
         borderColor: meta.panelBorder,
         background: meta.panelBg,

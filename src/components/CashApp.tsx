@@ -398,6 +398,7 @@ export const CashApp = memo(function CashApp({
     const found = CASH_SCENARIOS.find((s) => s.id === scenarioId);
     if (!found) return;
     setActiveScenarioId(found.id);
+    savedStakesRef.current = null;
     setInput({
       ...found.input,
       baseSeed: drawFreshCashSeed(),
@@ -568,6 +569,7 @@ export const CashApp = memo(function CashApp({
                           disabled={running}
                           onClick={() => {
                             setActiveScenarioId(null);
+                            savedStakesRef.current = null;
                             setInput(preset.input);
                           }}
                           className="font-medium text-[color:var(--color-fg)] hover:text-[color:var(--color-accent)] disabled:opacity-50"
@@ -1101,7 +1103,9 @@ export function NumField({
         }}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
-            e.currentTarget.blur();
+            // Cmd/Ctrl+Enter is Run: that handler blurs the field itself and
+            // remembers it, so focus can come back when the run ends.
+            if (!e.metaKey && !e.ctrlKey) e.currentTarget.blur();
           } else if (
             (e.key === "ArrowUp" || e.key === "ArrowDown") &&
             !disabled

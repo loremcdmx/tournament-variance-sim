@@ -3349,6 +3349,7 @@ export const DICT = {
   "cash.chart.odds.legendUp": { en: "Above 0 (in profit)", ru: "Выше 0 (в плюсе)" },
   "cash.chart.odds.legendRisk": { en: "Below {threshold} now", ru: "Ниже {threshold} сейчас" },
   "cash.chart.conv.legendMean": { en: "Running mean WR", ru: "Бегущее среднее WR" },
+  "cash.chart.conv.ci": { en: "95% CI", ru: "95% ДИ" },
   "cash.chart.conv.legendBand": { en: "95% MC confidence band", ru: "95% ДИ Монте-Карло" },
   "cash.chart.conv.legendTarget": { en: "Theoretical EV WR", ru: "Теоретический EV WR" },
   "cash.assumptions.wrUncertainty": {

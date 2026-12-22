@@ -4,6 +4,7 @@ import {
   IDLE_CASH_RUN,
   cashRunErrorText,
   cashRunReducer,
+  learnCashRate,
   workerFailureDetail,
   type CashRunState,
 } from "./cashRunState";
@@ -79,5 +80,36 @@ describe("worker failure detail", () => {
     expect(workerFailureDetail({ message: "  " })).toBeNull();
     expect(workerFailureDetail({})).toBeNull();
     expect(workerFailureDetail({ message: 5 })).toBeNull();
+  });
+});
+
+describe("cash run-time estimate", () => {
+  const DEFAULT_RUN = 100_000 * 2_000;
+
+  it("ignores a tiny run, whose time is worker start-up", () => {
+    const tiny = learnCashRate({ elapsedMs: 80, totalHands: 1_000 * 100, prevRate: null, pendingHigh: null });
+    expect(tiny.nextRate).toBeNull();
+    expect(tiny.pendingHigh).toBeUndefined();
+  });
+
+  it("drops a rate stuck far too high after one normal run", () => {
+    // 0.000794 ms per hand forecasts 2 min 39 s for a run that takes 300 ms.
+    const run = learnCashRate({ elapsedMs: 300, totalHands: DEFAULT_RUN, prevRate: 0.000794, pendingHigh: null });
+    expect(run.nextRate! * DEFAULT_RUN).toBeCloseTo(300, 6);
+  });
+
+  it("learns from a default run even though it is over in 100 ms", () => {
+    const run = learnCashRate({ elapsedMs: 100, totalHands: DEFAULT_RUN, prevRate: null, pendingHigh: null });
+    expect(run.nextRate! * DEFAULT_RUN).toBeCloseTo(100, 6);
+  });
+
+  it("takes a slowdown only when a second run confirms it", () => {
+    const prevRate = 300 / DEFAULT_RUN;
+    const first = learnCashRate({ elapsedMs: 3_000, totalHands: DEFAULT_RUN, prevRate, pendingHigh: null });
+    expect(first.nextRate).toBeNull();
+    const second = learnCashRate({
+      elapsedMs: 3_000, totalHands: DEFAULT_RUN, prevRate, pendingHigh: first.pendingHigh!,
+    });
+    expect(second.nextRate! * DEFAULT_RUN).toBeCloseTo(3_000, 6);
   });
 });
