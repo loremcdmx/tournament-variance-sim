@@ -3278,12 +3278,12 @@ export const DICT = {
   // Cash results parity upgrades
   "cash.results.includeRb": { en: "Include rakeback", ru: "Учитывать рейкбек" },
   "cash.results.includeRbNote": {
-    en: "Shifts EV, trajectories, odds, and final distribution linearly; drawdowns & streaks stay as simulated.",
-    ru: "Линейно сдвигает EV, траектории, шансы и распределение финала; просадки и стрики остаются из симуляции.",
+    en: "Off removes rakeback from EV, trajectories, odds and the final distribution; drawdowns and streaks stay as simulated.",
+    ru: "Без галочки рейкбек уходит из EV, траекторий, шансов и распределения финала; просадки и стрики остаются из симуляции.",
   },
   "cash.results.rbExcluded": {
-    en: "Rakeback is excluded. Still counted with it: drawdowns, upswings, streaks and the bankroll for this distance. Chances that depend on the whole path show a dash.",
-    ru: "Рейкбек не учтён. С ним по-прежнему посчитаны просадки, апсвинги, стрики и банкролл на эту дистанцию. Шансы, для которых важен весь путь, показаны прочерком.",
+    en: "Rakeback is excluded. Still counted with it: drawdowns, upswings, streaks and the bankroll for this distance, so a drawdown can be smaller than the loss beside it. Chances that depend on the whole path show a dash.",
+    ru: "Рейкбек не учтён. С ним по-прежнему посчитаны просадки, апсвинги, стрики и банкролл на эту дистанцию, поэтому просадка может оказаться меньше итогового минуса. Шансы, для которых важен весь путь, показаны прочерком.",
   },
   "cash.results.bankrollTitle": { en: "Bankroll & Risk Sizing", ru: "Банкролл и риск-менеджмент" },
   "cash.results.bankrollNote": {
