@@ -98,18 +98,20 @@ export function expTiltedNormalCdf(expArg: number, z: number, combinedExp: numbe
   return Math.exp(expArg) * normalCdf(z);
 }
 
-/**
- * Float tie tolerance for money, relative to the ticket so it scales with the
- * stakes. Prizes and costs are whole cents, but a run that ends exactly at zero
- * or loses exactly the bankroll sums to a residue on either side of it, and the
- * side depends on the stake. The residue grows faster than the distance: about
- * 2e-9 of the ticket after 200 000 tournaments.
- */
-export const MONEY_TIE_TOLERANCE = 1e-7;
+/** Float tie tolerance of one entry, relative to its ticket so it scales with the stakes. */
+export const MONEY_TIE_TOLERANCE = 1e-9;
 
-/** Tie tolerance of a whole run: `MONEY_TIE_TOLERANCE` of its average ticket. */
+/**
+ * Tie tolerance of a whole run, relative to its average ticket. Prizes and costs
+ * are whole cents, but a run that ends exactly at zero or loses exactly the
+ * bankroll sums to a residue on either side of it, and the side depends on the
+ * stake. The residue grows faster than the distance: about 2e-9 of the ticket
+ * after 200 000 tournaments, hence wider than the tolerance of one entry.
+ */
+const RUN_TIE_TOLERANCE = 1e-7;
+
 export function moneyTieEps(totalCost: number, tournaments: number): number {
-  return tournaments > 0 ? MONEY_TIE_TOLERANCE * (totalCost / tournaments) : 0;
+  return tournaments > 0 ? RUN_TIE_TOLERANCE * (totalCost / tournaments) : 0;
 }
 
 export function countProfits(arr: ArrayLike<number>, tieEps: number): number {
