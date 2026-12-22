@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
+  cashAsymptoticRisk,
+  cashWrSePerHand,
   simulateCash,
   simulateCashShard,
   buildCashResult,
@@ -980,5 +982,81 @@ describe("cashEngine — regression fixes & MTT-parity stats", () => {
     expect(r.stats.kellyBankrollBb).toBeCloseTo(2_000, 6);
     expect(r.stats.minBankrollRoR5pctBb).toBeCloseTo(2_995.73, 1);
     expect(r.stats.minBankrollRoR1pctBb).toBeCloseTo(4_605.17, 1);
+  });
+});
+
+describe("infinite-horizon risk under winrate uncertainty", () => {
+  const VAR = 100; // SD 100 bb/100
+  const wr = 0.015; // 1.5 bb/100
+  const se = 0.015;
+
+  const integrate = (bankroll: number, m: number, s: number) => {
+    const steps = 200_000;
+    const lo = m - 10 * s;
+    const h = (20 * s) / steps;
+    let acc = 0;
+    for (let i = 0; i < steps; i++) {
+      const w = lo + (i + 0.5) * h;
+      const density = Math.exp(-0.5 * ((w - m) / s) ** 2) / (s * Math.sqrt(2 * Math.PI));
+      acc += density * h * (w <= 0 ? 1 : Math.exp((-2 * bankroll * w) / VAR));
+    }
+    return acc;
+  };
+
+  it.each([
+    [2_500, wr, se],
+    [2_500, 0.041, 0.015],
+    [40_000, 0.041, 0.015],
+    [1_000_000, 0.041, 0.015],
+  ])("averages exp(-2Bw/var) over the winrate: B=%d, wr=%d, se=%d", (bankroll, m, s) => {
+    const { riskOfRuinAsymptotic } = cashAsymptoticRisk(m, VAR, bankroll, s);
+    expect(riskOfRuinAsymptotic).toBeCloseTo(integrate(bankroll, m, s), 5);
+  });
+
+  it("quotes a bankroll that really holds the target, or none at all", () => {
+    const solid = cashAsymptoticRisk(0.041, VAR, 100, 0.015);
+    for (const [alpha, bankroll] of [
+      [0.01, solid.minBankrollRoR1pctBb],
+      [0.05, solid.minBankrollRoR5pctBb],
+      [0.1, solid.minBankrollRoR10pctBb],
+    ] as const) {
+      expect(cashAsymptoticRisk(0.041, VAR, bankroll, 0.015).riskOfRuinAsymptotic).toBeCloseTo(alpha, 6);
+    }
+    // P(true winrate <= 0) is 15.87 % here, above every target.
+    const shaky = cashAsymptoticRisk(wr, VAR, 100, se);
+    expect(shaky.probTrueWrNonPositive).toBeCloseTo(0.15866, 4);
+    expect(shaky.minBankrollRoR10pctBb).toBe(Infinity);
+    expect(shaky.minBankrollRoR1pctBb).toBe(Infinity);
+  });
+
+  it("goes over into the known-winrate formula as the uncertainty vanishes", () => {
+    const known = cashAsymptoticRisk(0.05, VAR, 2_500, 0);
+    const almost = cashAsymptoticRisk(0.05, VAR, 2_500, 1e-7);
+    expect(known.riskOfRuinAsymptotic).toBe(Math.exp((-2 * 2_500 * 0.05) / VAR));
+    expect(almost.riskOfRuinAsymptotic).toBeCloseTo(known.riskOfRuinAsymptotic, 6);
+    expect(almost.minBankrollRoR1pctBb).toBeCloseTo(known.minBankrollRoR1pctBb, 1);
+  });
+
+  it("puts the uncertainty of the input into the result", () => {
+    const r = simulateCash(
+      baseInput({
+        wrBb100: 1.5,
+        wrStdErr: 1.5,
+        hands: 200_000,
+        nSimulations: 400,
+        riskBlock: { thresholdBb: 2_500 },
+      }),
+    );
+    expect(r.stats.riskOfRuinAsymptotic).toBeCloseTo(integrate(2_500, wr, se), 5);
+    expect(r.stats.kellyBankrollBb).toBeCloseTo(VAR / wr, 6);
+  });
+
+  it("scales the uncertainty of a mix by each row's big blind", () => {
+    const rows = [
+      { rowHands: 600, scale: 1 },
+      { rowHands: 400, scale: 2 },
+    ];
+    expect(cashWrSePerHand({ hands: 1_000, wrStdErr: 1.5 }, rows)).toBeCloseTo(0.015 * 1.4, 12);
+    expect(cashWrSePerHand({ hands: 1_000 }, rows)).toBe(0);
   });
 });

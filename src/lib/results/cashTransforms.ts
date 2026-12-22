@@ -179,6 +179,7 @@ export function shiftCashResultByRakeback(
         bare.wrPerHand,
         bare.varPerHand,
         result.oddsOverDistance.thresholdBb,
+        bare.wrSePerHand,
       ),
       expectedEvBb,
       expectedEvUsd,

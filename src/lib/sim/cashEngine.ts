@@ -25,6 +25,7 @@
 
 import { upsampleToGrid } from "./grids";
 import { selectQuantilesFromCopy, selectSortedRanks } from "./orderStatistics";
+import { expTiltedNormalCdf, normalCdf } from "./simNumerics";
 import {
   STREAM_CASH,
   STREAM_CASH_WR,
@@ -772,36 +773,83 @@ function tenthBbAbove(value: number): number {
   return (tenths + 1) / 10;
 }
 
-/** Closed-form infinite-horizon risk of a Brownian bankroll with the given per-hand drift and variance. */
+/** SE of the schedule's per-hand winrate in reference BB: one shift per career, scaled by each row's BB size. */
+export function cashWrSePerHand(
+  input: Pick<CashInput, "hands" | "wrStdErr">,
+  rows: readonly { rowHands: number; scale: number }[],
+): number {
+  const wrStdErr = Math.max(0, input.wrStdErr ?? 0);
+  if (wrStdErr <= 0 || input.hands <= 0) return 0;
+  const scaledHands = rows.reduce((sum, row) => sum + row.rowHands * row.scale, 0);
+  return (wrStdErr / 100) * (scaledHands / input.hands);
+}
+
+/**
+ * Closed-form infinite-horizon risk of a Brownian bankroll with the given
+ * per-hand variance and a per-hand winrate drawn once per career from
+ * `N(wrPerHand, wrSePerHand²)`, the distribution the paths are simulated with.
+ * With no uncertainty this is the usual `exp(−2·B·μ/σ²)`.
+ */
 export function cashAsymptoticRisk(
   wrPerHand: number,
   varPerHand: number,
   thresholdBb: number,
+  wrSePerHand: number,
 ): Pick<
   CashResult["stats"],
+  | "probTrueWrNonPositive"
   | "riskOfRuinAsymptotic"
   | "minBankrollRoR1pctBb"
   | "minBankrollRoR5pctBb"
   | "minBankrollRoR10pctBb"
   | "kellyBankrollBb"
 > {
+  const wrZ = wrPerHand / wrSePerHand;
+  const probTrueWrNonPositive =
+    wrSePerHand > 0 ? normalCdf(-wrZ) : wrPerHand <= 0 ? 1 : 0;
+
   // Zero variance is checked BEFORE wr <= 0 so a deterministic zero-drift,
   // zero-variance path reports RoR = 0, not 1.
-  const riskOfRuinAsymptotic =
-    varPerHand <= 0
-      ? wrPerHand < 0
-        ? 1
-        : 0
-      : wrPerHand <= 0
-        ? 1
-        : Math.exp((-2 * thresholdBb * wrPerHand) / varPerHand);
+  const ruinProb = (bankrollBb: number): number => {
+    if (varPerHand <= 0) {
+      if (wrSePerHand > 0) return probTrueWrNonPositive;
+      return wrPerHand < 0 ? 1 : 0;
+    }
+    if (wrSePerHand <= 0) {
+      return wrPerHand <= 0 ? 1 : Math.exp((-2 * bankrollBb * wrPerHand) / varPerHand);
+    }
+    // ∫ exp(−a·w) over w > 0 of the winrate density, plus certain ruin at w ≤ 0.
+    const a = (2 * bankrollBb) / varPerHand;
+    const winning = expTiltedNormalCdf(
+      -a * wrPerHand + 0.5 * (a * wrSePerHand) ** 2,
+      wrZ - a * wrSePerHand,
+      -0.5 * wrZ * wrZ,
+    );
+    return Math.min(1, probTrueWrNonPositive + winning);
+  };
   const bankrollFor = (alpha: number): number => {
-    if (varPerHand <= 0) return wrPerHand < 0 ? Infinity : 0;
+    if (varPerHand <= 0) return ruinProb(0) > alpha ? Infinity : 0;
     if (wrPerHand <= 0) return Infinity;
-    return (-varPerHand * Math.log(alpha)) / (2 * wrPerHand);
+    const atKnownWinrate = (-varPerHand * Math.log(alpha)) / (2 * wrPerHand);
+    if (wrSePerHand <= 0) return atKnownWinrate;
+    if (probTrueWrNonPositive >= alpha) return Infinity;
+    let lo = 0;
+    let hi = atKnownWinrate;
+    while (ruinProb(hi) > alpha) {
+      lo = hi;
+      hi *= 2;
+      if (!Number.isFinite(hi)) return Infinity;
+    }
+    for (let i = 0; i < 60; i++) {
+      const mid = 0.5 * (lo + hi);
+      if (ruinProb(mid) > alpha) lo = mid;
+      else hi = mid;
+    }
+    return hi;
   };
   return {
-    riskOfRuinAsymptotic,
+    probTrueWrNonPositive,
+    riskOfRuinAsymptotic: ruinProb(thresholdBb),
     minBankrollRoR1pctBb: bankrollFor(0.01),
     minBankrollRoR5pctBb: bankrollFor(0.05),
     minBankrollRoR10pctBb: bankrollFor(0.1),
@@ -1258,12 +1306,18 @@ export function buildCashResult(
       : 0;
 
   const {
+    probTrueWrNonPositive,
     riskOfRuinAsymptotic,
     minBankrollRoR1pctBb,
     minBankrollRoR5pctBb,
     minBankrollRoR10pctBb,
     kellyBankrollBb,
-  } = cashAsymptoticRisk(wrPerHandRefBb, varPerHandRefBb, thresholdBb);
+  } = cashAsymptoticRisk(
+    wrPerHandRefBb,
+    varPerHandRefBb,
+    thresholdBb,
+    cashWrSePerHand(input, rows),
+  );
 
   const mixBreakdown =
     input.stakes && input.stakes.length > 1
@@ -1385,6 +1439,7 @@ export function buildCashResult(
       neverBelowZeroFrac: neverBelowZeroCount / S,
       probUpNeverBelowThreshold: upNeverBelowThresholdCount / S,
       probBelowThresholdEver: belowThresholdEver / S,
+      probTrueWrNonPositive,
       riskOfRuinAsymptotic,
       minBankrollRoR1pctBb,
       minBankrollRoR5pctBb,

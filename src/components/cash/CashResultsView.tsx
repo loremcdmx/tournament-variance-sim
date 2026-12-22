@@ -114,6 +114,8 @@ export function CashResultsView({
     Math.min(visibleRuns, maxVisibleRuns),
   );
 
+  const hasWrUncertainty = (result.echoInput.wrStdErr ?? 0) > 0;
+
   const fmtPct = fmt.pct;
   const fmtMoney = (vBb: number) => fmt.money(vBb, moneyUnit, bb);
   const fmtMoneyOrInf = (vBb: number) =>
@@ -252,9 +254,16 @@ export function CashResultsView({
       label: t("cash.summary.riskOfRuinAsymptotic"),
       value: fmtPct(s.riskOfRuinAsymptotic),
       tone: s.riskOfRuinAsymptotic > 0.05 ? "neg" : undefined,
-      tip: mixBreakdown
-        ? t("cash.summary.riskOfRuinAsymptotic.tip.mix")
-        : t("cash.summary.riskOfRuinAsymptotic.tip"),
+      tip: [
+        t(
+          mixBreakdown
+            ? "cash.summary.riskOfRuinAsymptotic.tip.mix"
+            : "cash.summary.riskOfRuinAsymptotic.tip",
+        ),
+        ...(hasWrUncertainty
+          ? [t("cash.summary.riskOfRuinAsymptotic.tip.wrUncertainty")]
+          : []),
+      ].join(" "),
     },
   ];
 
@@ -546,6 +555,14 @@ export function CashResultsView({
             note={t("cash.results.bankrollNote")}
           />
           <DetailList rows={bankrollRows} accent="club" />
+          {hasWrUncertainty && (
+            <p className="mt-3 text-[11px] leading-relaxed text-[color:var(--color-fg-muted)]">
+              {t("cash.results.wrUncertaintyNote").replace(
+                "{p}",
+                fmtPct(s.probTrueWrNonPositive),
+              )}
+            </p>
+          )}
         </Card>
         <Card className="data-surface-card p-4">
           <ChartTitle

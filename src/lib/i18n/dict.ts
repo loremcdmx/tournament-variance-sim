@@ -3113,6 +3113,10 @@ export const DICT = {
     en: "Closed-form infinite-horizon risk of ruin exp(−2·BR·μ/σ²) where μ and σ² are the hand-share-weighted per-hand drift and variance of the whole mix in reference BB — an aggregate, not any single row's Galfond figure. It is the asymptote if this exact mix played forever; the 'Ever ≤' number is just what this finite sample happened to show.",
     ru: "Аналитический риск разорения на бесконечной дистанции exp(−2·БР·μ/σ²), где μ и σ² — взвешенные по доле раздач дрейф и дисперсия на раздачу всего микса в референсных BB — агрегат, а не формула Гэлфонда для одной строки. Это асимптота, если ровно этот микс играет вечно; число «Хотя бы раз ≤» — лишь то, что показала конечная выборка.",
   },
+  "cash.summary.riskOfRuinAsymptotic.tip.wrUncertainty": {
+    en: "With a winrate uncertainty set, the formula is averaged over the possible true winrates; at zero or below, ruin is certain.",
+    ru: "Если задана погрешность винрейта, формула усреднена по возможным настоящим винрейтам; при винрейте не выше нуля разорение неизбежно.",
+  },
   "cash.section.assumptions.title": {
     en: "Model assumptions",
     ru: "Допущения модели",
@@ -3285,6 +3289,10 @@ export const DICT = {
   "cash.results.bankrollNote": {
     en: "Exact infinite-horizon Brownian bankrolls alongside finite-horizon empirical requirements for this sample.",
     ru: "Точные банкроллы для бесконечной дистанции рядом с эмпирическими требованиями на выбранной дистанции.",
+  },
+  "cash.results.wrUncertaintyNote": {
+    en: "The ∞ figures allow for the winrate uncertainty: the chance that your true winrate is zero or below is {p}. When that is not under the target risk, no bankroll is enough and the row shows ∞. Kelly takes the winrate as entered.",
+    ru: "Цифры для ∞ учитывают погрешность винрейта: шанс, что настоящий винрейт не выше нуля, — {p}. Если он не ниже целевого риска, не хватит никакого банкролла, и в строке стоит ∞. Келли посчитан по введённому винрейту.",
   },
   "cash.results.br.ror1": { en: "1% RoR (∞)", ru: "1% RoR (∞)" },
   "cash.results.br.ror5": { en: "5% RoR (∞)", ru: "5% RoR (∞)" },

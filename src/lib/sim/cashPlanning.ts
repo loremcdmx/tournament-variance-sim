@@ -7,10 +7,10 @@
  * Reuses `ciToZ` (`convergenceMath.ts`) and `normalCdf` (`simNumerics.ts`) so
  * MTT and Cash planning share identical normal-theory quantiles.
  */
-import { compileStakeSchedule } from "./cashEngine";
+import { cashWrSePerHand, compileStakeSchedule } from "./cashEngine";
 import type { CashInput } from "./cashTypes";
 import { ciToZ } from "./convergenceMath";
-import { normalCdf } from "./simNumerics";
+import { expTiltedNormalCdf, normalCdf } from "./simNumerics";
 
 export const CASH_PLANNING_DISTANCES = [
   10_000,
@@ -29,6 +29,8 @@ export interface CashEffectiveSummary {
   effectiveSdBb100: number;
   wrPerHand: number;
   varPerHand: number;
+  /** SE of `wrPerHand` from the winrate uncertainty; 0 when it is off. */
+  wrSePerHand: number;
   totalRakeBb: number;
   totalRbBb: number;
   expectedEvBb: number;
@@ -60,6 +62,7 @@ export function cashEffectiveSummary(input: CashInput): CashEffectiveSummary {
     effectiveSdBb100: Math.sqrt(Math.max(0, varPerHand)) * 10,
     wrPerHand,
     varPerHand,
+    wrSePerHand: cashWrSePerHand(input, rows),
     totalRakeBb,
     totalRbBb,
     expectedEvBb,
@@ -182,24 +185,6 @@ export function cashFiniteHorizonRor(
   const a = (-bankrollBb - wrPerHand * hands) / sigma;
   const b = (-bankrollBb + wrPerHand * hands) / sigma;
   const expArg = (-2 * wrPerHand * bankrollBb) / varPerHand;
-  let reflected: number;
-  if (b < -8) {
-    const inv = 1 / (b * b);
-    const mills =
-      1 - inv + 3 * inv ** 2 - 15 * inv ** 3 + 105 * inv ** 4 - 945 * inv ** 5;
-    reflected =
-      (Math.exp(-0.5 * a * a) * mills) / (-b * Math.sqrt(2 * Math.PI));
-  } else if (b < 0) {
-    const t = 1 / (1 + 0.3275911 * (-b / Math.SQRT2));
-    const erfcFactor =
-      ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t -
-        0.284496736) *
-        t +
-        0.254829592) *
-      t;
-    reflected = 0.5 * erfcFactor * Math.exp(-0.5 * a * a);
-  } else {
-    reflected = Math.exp(expArg) * normalCdf(b);
-  }
+  const reflected = expTiltedNormalCdf(expArg, b, -0.5 * a * a);
   return Math.min(1, Math.max(0, normalCdf(a) + reflected));
 }

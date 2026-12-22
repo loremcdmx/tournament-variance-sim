@@ -278,19 +278,24 @@ export interface CashResult {
      *  underestimates the asymptotic risk on short samples. See
      *  `riskOfRuinAsymptotic` for the long-run closed-form. */
     probBelowThresholdEver: number;
+    /** P(true winrate ≤ 0) under `wrStdErr`; 0 or 1 when the winrate is taken as known. */
+    probTrueWrNonPositive: number;
     /**
-     * Closed-form infinite-horizon Risk of Ruin for the schedule's
-     * effective drift / variance per hand.
+     * Closed-form infinite-horizon Risk of Ruin for the schedule's effective
+     * drift / variance per hand, averaged over the winrate uncertainty.
      */
     riskOfRuinAsymptotic: number;
-    /** Closed-form Brownian recommended bankrolls (BB) for 1% / 5% / 10% asymptotic RoR. */
+    /**
+     * Closed-form Brownian recommended bankrolls (BB) for 1% / 5% / 10% of the
+     * same RoR. Infinity once `probTrueWrNonPositive` reaches the target.
+     */
     minBankrollRoR1pctBb: number;
     minBankrollRoR5pctBb: number;
     minBankrollRoR10pctBb: number;
     /** Empirical finite-horizon minimum bankrolls (BB) strictly exceeding (1 - alpha) of worst troughs. */
     minBankrollEmpirical1pctBb: number;
     minBankrollEmpirical5pctBb: number;
-    /** Full-Kelly optimal bankroll `σ² / μ` in BB (Infinity when μ <= 0). */
+    /** Full-Kelly optimal bankroll `σ² / μ` in BB at the entered winrate (Infinity when μ <= 0). */
     kellyBankrollBb: number;
     /** Distribution landmarks for max drawdown. */
     maxDrawdownMean: number;
