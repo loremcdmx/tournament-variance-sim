@@ -97,4 +97,51 @@ describe("createSeriesHitTest", () => {
     }
     expect(near).toBeGreaterThan(500);
   });
+
+  it("agrees with a distance measured point by point along the line", () => {
+    const toPx = (at: PlotCursorProjection, i: number, y: number): [number, number] => [
+      ((i - at.xMin) / (at.xMax - at.xMin)) * at.plotWidth,
+      (1 - (y - at.yMin) / (at.yMax - at.yMin)) * at.plotHeight,
+    ];
+    const STEPS = 60;
+    const STEP_ERROR_PX = 0.3;
+    const LIMIT = 20;
+    let near = 0;
+    for (let c = 0; c < 30; c++) {
+      const at = cursor({
+        idx: Math.floor(noise(c + 0.5) * 400),
+        left: noise(c + 0.1) * 600,
+        top: noise(c + 0.2) * 300,
+        plotWidth: 600,
+        plotHeight: 300,
+        xMax: 400,
+      });
+      const distance = createSeriesHitTest(at, x);
+      for (const gappy of walks.slice(0, 80)) {
+        let held = 50;
+        const walk = gappy.map((y) => (held = y ?? held));
+        let sampled = Infinity;
+        for (let i = 0; i < 400; i++) {
+          const [ax, ay] = toPx(at, i, walk[i]);
+          const [bx, by] = toPx(at, i + 1, walk[i + 1]);
+          if (bx < at.left - 2 * LIMIT || ax > at.left + 2 * LIMIT) continue;
+          for (let k = 0; k <= STEPS; k++) {
+            const px = ax + ((bx - ax) * k) / STEPS;
+            const py = ay + ((by - ay) * k) / STEPS;
+            if (py < 0 || py > at.plotHeight) continue;
+            sampled = Math.min(sampled, Math.hypot(px - at.left, py - at.top));
+          }
+        }
+        const quick = distance(walk, LIMIT);
+        if (sampled < LIMIT - STEP_ERROR_PX) {
+          near++;
+          expect(quick).toBeLessThanOrEqual(sampled + 1e-9);
+          expect(quick).toBeGreaterThan(sampled - STEP_ERROR_PX * 5);
+        } else {
+          expect(quick).toBeGreaterThan(LIMIT - STEP_ERROR_PX * 5);
+        }
+      }
+    }
+    expect(near).toBeGreaterThan(100);
+  });
 });
