@@ -1158,7 +1158,7 @@ export default function Home() {
                         onClick={() => onLoadUserPreset(p)}
                         className="flex w-full flex-col items-start gap-2 text-left"
                       >
-                        <div className="flex w-full items-center justify-between [@media(hover:none)]:pr-9">
+                        <div className="flex w-full items-center justify-between">
                           <span
                             className={`font-mono text-[10px] uppercase tracking-wider ${
                               active
@@ -1173,7 +1173,7 @@ export default function Home() {
                           </span>
                         </div>
                         <div
-                          className={`text-[13px] font-semibold leading-tight ${
+                          className={`text-[13px] font-semibold leading-tight [@media(hover:none)]:pr-9 ${
                             active
                               ? "text-[color:var(--color-accent)]"
                               : "text-[color:var(--color-fg)] group-hover:text-[color:var(--color-accent)]"
@@ -1182,7 +1182,7 @@ export default function Home() {
                           {p.name}
                         </div>
                       </button>
-                      <div className="absolute right-1.5 top-1.5 flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+                      <div className="absolute right-1.5 top-1.5 flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:bottom-1.5 [@media(hover:none)]:top-auto [@media(hover:none)]:opacity-100">
                         <button
                           type="button"
                           onClick={() => onSharePreset(p)}
