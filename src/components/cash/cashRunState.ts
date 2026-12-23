@@ -1,4 +1,5 @@
 import type { DictKey } from "@/lib/i18n/dict";
+import type { CashResult } from "@/lib/sim/cashTypes";
 import { fmt } from "@/lib/results/formatters";
 import { computeNextRate, type RateUpdateOutcome } from "@/lib/ui/rateUpdate";
 
@@ -55,6 +56,25 @@ export function cashRunErrorText(
 
 export function workerFailureDetail(e: { message?: unknown }): string | null {
   return typeof e.message === "string" && e.message.trim() ? e.message : null;
+}
+
+/** The rerun of `base` without rakeback; `result` is null while it is being computed. */
+export interface CashRakebackRerun {
+  base: CashResult;
+  result: CashResult | null;
+}
+
+/** The displayed result if it still needs its rerun without rakeback, else null. */
+export function rakebackRerunBase(state: {
+  includeRakeback: boolean;
+  mainRunning: boolean;
+  shown: CashResult | null;
+  rerun: CashRakebackRerun | null;
+}): CashResult | null {
+  const { includeRakeback, mainRunning, shown, rerun } = state;
+  if (includeRakeback || mainRunning || shown === null) return null;
+  if (shown.stats.meanRbEarnedBb <= 0 || rerun?.base === shown) return null;
+  return shown;
 }
 
 // A default cash run takes a few hundred ms, so the MTT floor would never teach.

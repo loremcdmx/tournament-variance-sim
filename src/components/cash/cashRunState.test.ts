@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { DICT, type DictKey, type Locale } from "@/lib/i18n/dict";
+import { simulateCash } from "@/lib/sim/cashEngine";
+import { DEFAULT_CASH_INPUT } from "@/lib/sim/cashInput";
 import {
   IDLE_CASH_RUN,
   cashRunErrorText,
   cashRunReducer,
   learnCashRate,
+  rakebackRerunBase,
   workerFailureDetail,
   type CashRunState,
 } from "./cashRunState";
@@ -111,5 +114,36 @@ describe("cash run-time estimate", () => {
       elapsedMs: 3_000, totalHands: DEFAULT_RUN, prevRate, pendingHigh: first.pendingHigh!,
     });
     expect(second.nextRate! * DEFAULT_RUN).toBeCloseTo(3_000, 6);
+  });
+});
+
+describe("rerun without rakeback", () => {
+  const rake = { enabled: true, contributedRakeBb100: 8, advertisedRbPct: 30, pvi: 1 };
+  const run = (advertisedRbPct: number) =>
+    simulateCash({
+      ...DEFAULT_CASH_INPUT,
+      hands: 1_000,
+      nSimulations: 20,
+      rake: { ...rake, advertisedRbPct },
+    });
+  const shown = run(30);
+  const idle = { includeRakeback: false, mainRunning: false, shown, rerun: null };
+
+  it("is due once the box is off and the displayed run earned rakeback", () => {
+    expect(rakebackRerunBase(idle)).toBe(shown);
+    expect(rakebackRerunBase({ ...idle, includeRakeback: true })).toBeNull();
+    expect(rakebackRerunBase({ ...idle, shown: null })).toBeNull();
+    expect(rakebackRerunBase({ ...idle, shown: run(0) })).toBeNull();
+  });
+
+  it("never takes the pool from a main run", () => {
+    expect(rakebackRerunBase({ ...idle, mainRunning: true })).toBeNull();
+  });
+
+  it("is not repeated for the same run, but is for the next one", () => {
+    expect(rakebackRerunBase({ ...idle, rerun: { base: shown, result: null } })).toBeNull();
+    expect(rakebackRerunBase({ ...idle, rerun: { base: shown, result: run(0) } })).toBeNull();
+    const next = run(30);
+    expect(rakebackRerunBase({ ...idle, shown: next, rerun: { base: shown, result: run(0) } })).toBe(next);
   });
 });

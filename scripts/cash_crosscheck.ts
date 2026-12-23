@@ -152,7 +152,7 @@ function main(): void {
     );
     console.log(`  P(loss)               = ${pct(r.probLoss)}`);
     console.log(
-      `  P(min ≤ -${THRESHOLD_BB} BB)      = ${pct(r.probBelowThreshold ?? NaN)}`,
+      `  P(min ≤ -${THRESHOLD_BB} BB)      = ${pct(r.probBelowThreshold)}`,
     );
     console.log(`  P(max DD ≥ 500 BB)    = ${pct(r.pDd500)}`);
     console.log("");

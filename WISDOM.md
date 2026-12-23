@@ -1635,12 +1635,12 @@ back to the obvious code costs 2-4x. Do not undo these without re-measuring:
   `cashAsymptoticRisk` integrates over it. Once P(true winrate <= 0) reaches the target risk
   no bankroll is enough and the figure is ∞; that is the answer, not a missing value. Kelly
   stays at the entered winrate and the page says so.
-- "Include rakeback" off in Cash: whatever is a shift or a closed form drops the rakeback,
-  whatever depends on the order of hands inside a path keeps it, and the line above the
-  results lists the second group. A new figure goes into one of the two. A share that is
-  nested with a shifted one ("up and never below the line", "ever below" against "below
-  now") cannot stay behind: the part could exceed the whole, so it is a dash. Rakeback earned mid-way comes from `cumulativeRakebackBb`,
-  since the rows of a mix earn it at different rates.
+- "Include rakeback" off in Cash is a second run: the displayed input, the same seed,
+  `advertisedRbPct` 0. Do not bring back a shift of the finished result: drawdowns, streaks
+  and shares of whole paths do not follow from it, and next to shifted finals they
+  contradict the page. `MAX_TOTAL_SIM_HANDS` caps the rerun at the length of one run.
+  Its worker job must not touch `status`, `result` or `resultInput`, or the page calls the
+  displayed run stale.
 - `shiftResultByRakeback` builds `samplePaths` and `envelopes` on first read. Spreading its
   result (`{ ...shifted }`) reads both and brings the cost back.
 

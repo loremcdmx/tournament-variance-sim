@@ -8,9 +8,15 @@
  * - Dispatches `cash-build` off the main thread with zero-copy buffer transfers
  * - Tracks `elapsedMs`, ETA rate (`tvs.cashRateMsPerHand.v1`), and completed
  *   `resultInput` snapshot so live edits never reinterpret displayed results.
+ * - With "Include rakeback" off, reruns the displayed input at zero rakeback and
+ *   the same seed. Subtracting rakeback afterwards cannot fix drawdowns, streaks
+ *   and shares of whole paths, and `MAX_TOTAL_SIM_HANDS` keeps the rerun short.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { normalizeCashInput } from "@/lib/sim/cashInput";
+import {
+  cashInputWithoutRakeback,
+  normalizeCashInput,
+} from "@/lib/sim/cashInput";
 import type { CashInput, CashResult } from "@/lib/sim/cashTypes";
 import {
   collectCashShardTransfers,
@@ -23,12 +29,21 @@ import type {
 } from "@/lib/sim/cashWorker";
 import {
   learnCashRate,
+  rakebackRerunBase,
   workerFailureDetail,
+  type CashRakebackRerun,
   type CashRunError,
 } from "./cashRunState";
 
 export type CashRunStatus = "idle" | "running" | "done" | "error";
 export type CashRunStage = "simulating" | "building";
+
+interface CashJob {
+  onProgress?: (value: number) => void;
+  onBuilding?: () => void;
+  onDone: (result: CashResult, elapsedMs: number) => void;
+  onFail: (error: CashRunError) => void;
+}
 
 const RATE_STORAGE_KEY = "tvs.cashRateMsPerHand.v1";
 
@@ -69,6 +84,17 @@ export function useCashSimulation() {
     loadCashRate(),
   );
 
+  const [includeRakeback, setIncludeRakebackState] = useState(true);
+  const [rakebackRerun, setRakebackRerunState] =
+    useState<CashRakebackRerun | null>(null);
+  const [rakebackError, setRakebackError] = useState<CashRunError | null>(null);
+
+  // Worker callbacks outlive the render that started them, so they read refs.
+  const includeRakebackRef = useRef(true);
+  const rakebackRerunRef = useRef<CashRakebackRerun | null>(null);
+  const shownResultRef = useRef<CashResult | null>(null);
+  const mainRunningRef = useRef(false);
+
   const jobIdRef = useRef(0);
   const poolRef = useRef<Worker[] | null>(null);
   const poolBusyRef = useRef(false);
@@ -101,27 +127,12 @@ export function useCashSimulation() {
     [rateMsPerHand],
   );
 
-  const cancel = useCallback(() => {
-    jobIdRef.current++;
-    destroyPool();
-    setStatus("idle");
-    setProgress(0);
-    setStage(null);
-    setError(null);
-  }, [destroyPool]);
-
-  const run = useCallback(
-    (rawInput: CashInput): CashInput => {
-      const snapshot = normalizeCashInput(rawInput);
+  const startJob = useCallback(
+    (snapshot: CashInput, job: CashJob): void => {
       if (poolBusyRef.current) {
         destroyPool();
       }
       const jobId = ++jobIdRef.current;
-      setStatus("running");
-      setProgress(0);
-      setStage("simulating");
-      setError(null);
-      setElapsedMs(null);
 
       let pool = poolRef.current;
       if (!pool) {
@@ -139,14 +150,12 @@ export function useCashSimulation() {
           pool = workers;
         } catch (err) {
           destroyPool();
-          setStatus("error");
-          setStage(null);
-          setError({
+          job.onFail({
             detail: workerFailureDetail({
               message: err instanceof Error ? err.message : String(err),
             }),
           });
-          return snapshot;
+          return;
         }
       }
 
@@ -183,9 +192,7 @@ export function useCashSimulation() {
         errored = true;
         cleanupHandlers();
         destroyPool();
-        setStatus("error");
-        setStage(null);
-        setError({ detail: workerFailureDetail({ message }) });
+        job.onFail({ detail: workerFailureDetail({ message }) });
       };
 
       const onWorkerMessage = (e: MessageEvent<CashWorkerResponse>) => {
@@ -203,7 +210,7 @@ export function useCashSimulation() {
             const now = performance.now();
             if (now - lastEmit >= 33) {
               lastEmit = now;
-              setProgress(Math.min(0.92, (doneSamples / S) * 0.92));
+              job.onProgress?.(Math.min(0.92, (doneSamples / S) * 0.92));
             }
           }
           return;
@@ -222,13 +229,12 @@ export function useCashSimulation() {
             const now = performance.now();
             if (now - lastEmit >= 33) {
               lastEmit = now;
-              setProgress(Math.min(0.92, (doneSamples / S) * 0.92));
+              job.onProgress?.(Math.min(0.92, (doneSamples / S) * 0.92));
             }
             return;
           }
           // All shards finished — hand off buildCashResult to worker 0 off main thread.
-          setStage("building");
-          setProgress(0.94);
+          job.onBuilding?.();
           try {
             const transfers: Transferable[] = [];
             for (const sh of shards) {
@@ -248,26 +254,7 @@ export function useCashSimulation() {
         }
         if (msg.type === "cash-build-result") {
           cleanupHandlers();
-          const elapsed = performance.now() - t0;
-          const update = learnCashRate({
-            elapsedMs: elapsed,
-            totalHands: snapshot.hands * snapshot.nSimulations,
-            prevRate: loadCashRate(),
-            pendingHigh: pendingHighRateRef.current,
-          });
-          if (update.nextRate != null) {
-            saveCashRate(update.nextRate);
-            setRateMsPerHand(update.nextRate);
-          }
-          if (update.pendingHigh !== undefined) {
-            pendingHighRateRef.current = update.pendingHigh;
-          }
-          setResult(msg.result);
-          setResultInput(snapshot);
-          setElapsedMs(elapsed);
-          setProgress(1);
-          setStage(null);
-          setStatus("done");
+          job.onDone(msg.result, performance.now() - t0);
         }
       };
 
@@ -296,10 +283,114 @@ export function useCashSimulation() {
         };
         worker.postMessage(req);
       }
+    },
+    [destroyPool],
+  );
+
+  const setRakebackRerun = useCallback((next: CashRakebackRerun | null) => {
+    rakebackRerunRef.current = next;
+    setRakebackRerunState(next);
+  }, []);
+
+  /** Starts the rerun without rakeback if the displayed result still lacks it. */
+  const syncRakebackRerun = useCallback(() => {
+    const base = rakebackRerunBase({
+      includeRakeback: includeRakebackRef.current,
+      mainRunning: mainRunningRef.current,
+      shown: shownResultRef.current,
+      rerun: rakebackRerunRef.current,
+    });
+    if (base === null) return;
+    setRakebackRerun({ base, result: null });
+    startJob(cashInputWithoutRakeback(base.echoInput), {
+      onDone: (bare) => setRakebackRerun({ base, result: bare }),
+      onFail: (failure) => {
+        setRakebackRerun(null);
+        if (includeRakebackRef.current) return;
+        includeRakebackRef.current = true;
+        setIncludeRakebackState(true);
+        setRakebackError(failure);
+      },
+    });
+  }, [setRakebackRerun, startJob]);
+
+  const setIncludeRakeback = useCallback(
+    (include: boolean) => {
+      includeRakebackRef.current = include;
+      setIncludeRakebackState(include);
+      setRakebackError(null);
+      syncRakebackRerun();
+    },
+    [syncRakebackRerun],
+  );
+
+  const cancel = useCallback(() => {
+    jobIdRef.current++;
+    destroyPool();
+    setStatus("idle");
+    setProgress(0);
+    setStage(null);
+    setError(null);
+    mainRunningRef.current = false;
+    syncRakebackRerun();
+  }, [destroyPool, syncRakebackRerun]);
+
+  const run = useCallback(
+    (rawInput: CashInput): CashInput => {
+      const snapshot = normalizeCashInput(rawInput);
+      setStatus("running");
+      setProgress(0);
+      setStage("simulating");
+      setError(null);
+      setElapsedMs(null);
+      setRakebackError(null);
+      mainRunningRef.current = true;
+      // The main run takes the pool over; an unfinished rerun is started again after it.
+      if (rakebackRerunRef.current?.result === null) setRakebackRerun(null);
+
+      startJob(snapshot, {
+        onProgress: setProgress,
+        onBuilding: () => {
+          setStage("building");
+          setProgress(0.94);
+        },
+        onDone: (next, elapsed) => {
+          const update = learnCashRate({
+            elapsedMs: elapsed,
+            totalHands: snapshot.hands * snapshot.nSimulations,
+            prevRate: loadCashRate(),
+            pendingHigh: pendingHighRateRef.current,
+          });
+          if (update.nextRate != null) {
+            saveCashRate(update.nextRate);
+            setRateMsPerHand(update.nextRate);
+          }
+          if (update.pendingHigh !== undefined) {
+            pendingHighRateRef.current = update.pendingHigh;
+          }
+          setResult(next);
+          setResultInput(snapshot);
+          setElapsedMs(elapsed);
+          setProgress(1);
+          setStage(null);
+          setStatus("done");
+          mainRunningRef.current = false;
+          shownResultRef.current = next;
+          setRakebackRerun(null);
+          syncRakebackRerun();
+        },
+        onFail: (failure) => {
+          setStatus("error");
+          setStage(null);
+          setError(failure);
+          mainRunningRef.current = false;
+          syncRakebackRerun();
+        },
+      });
 
       return snapshot;
     },
-    [destroyPool],
+    [setRakebackRerun, startJob, syncRakebackRerun],
   );
 
   return {
@@ -309,6 +400,10 @@ export function useCashSimulation() {
     stage,
     result,
     resultInput,
+    withoutRakeback: rakebackRerun?.result ?? null,
+    includeRakeback,
+    setIncludeRakeback,
+    rakebackError,
     elapsedMs,
     error,
     estimateMs,

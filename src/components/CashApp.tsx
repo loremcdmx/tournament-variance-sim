@@ -157,6 +157,10 @@ export const CashApp = memo(function CashApp({
     stage,
     result,
     resultInput,
+    withoutRakeback,
+    includeRakeback,
+    setIncludeRakeback,
+    rakebackError,
     elapsedMs,
     error,
     estimateMs,
@@ -1026,6 +1030,13 @@ export const CashApp = memo(function CashApp({
         {result && (
           <CashResultsView
             result={result}
+            withoutRakeback={withoutRakeback}
+            includeRakeback={includeRakeback}
+            onIncludeRakebackChange={setIncludeRakeback}
+            rakebackError={
+              rakebackError &&
+              (rakebackError.detail ?? t("cash.error.workerStart"))
+            }
             stale={inputsChangedSinceResult}
           />
         )}

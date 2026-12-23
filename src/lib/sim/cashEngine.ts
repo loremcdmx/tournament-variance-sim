@@ -384,35 +384,8 @@ export function compileStakeSchedule(input: CashInput): CompiledStakeSchedule {
   return { rows: compiledRows, segments };
 }
 
-/**
- * Rakeback earned by each hand of `handIdx` (ascending), in reference bb. Rows
- * of a stake mix pay different rakeback and take turns in blocks, so the share
- * earned mid-way is not `total · hand / hands`.
- */
-export function cumulativeRakebackBb(
-  input: CashInput,
-  handIdx: ArrayLike<number>,
-): Float64Array {
-  const { rows, segments } = compileStakeSchedule(input);
-  const out = new Float64Array(handIdx.length);
-  let segIx = 0;
-  let segStart = 0;
-  let earned = 0;
-  for (let j = 0; j < handIdx.length; j++) {
-    const hand = handIdx[j];
-    while (segIx < segments.length - 1 && segments[segIx].endHand <= hand) {
-      const { rowIx, endHand } = segments[segIx];
-      earned += rows[rowIx].rbPerHand * (endHand - segStart);
-      segStart = endHand;
-      segIx++;
-    }
-    out[j] = earned + rows[segments[segIx].rowIx].rbPerHand * (hand - segStart);
-  }
-  return out;
-}
-
 /** Checkpoint envelopes on the trajectory grid, kept inside its pointwise extremes. */
-export function upsampleCashEnvelopes(
+function upsampleCashEnvelopes(
   env: CashEnvelopes,
   xHi: Int32Array,
   hiResMin: Float64Array,
@@ -969,14 +942,6 @@ export function buildCashResult(
   const envMax = new Float64Array(envK1);
   const profitShare = new Float64Array(envK1);
   const belowThresholdNowShare = new Float64Array(envK1);
-  const rbByCheckpoint = cumulativeRakebackBb(input, envGrid.checkpointIdx);
-  const withoutRakeback =
-    rbByCheckpoint[envK1 - 1] > 0
-      ? {
-          profitShare: new Float64Array(envK1),
-          belowThresholdNowShare: new Float64Array(envK1),
-        }
-      : undefined;
   const col = new Float64Array(S);
   const qRankS = (p: number) =>
     Math.min(S - 1, Math.max(0, Math.floor(p * (S - 1))));
@@ -1012,18 +977,6 @@ export function buildCashResult(
     mean_[j] = acc / S;
     profitShare[j] = profitCount / S;
     belowThresholdNowShare[j] = belowThresholdNowCount / S;
-    if (withoutRakeback) {
-      const rbSoFar = rbByCheckpoint[j];
-      let profit = 0;
-      let below = 0;
-      for (let s = 0; s < S; s++) {
-        const v = col[s] - rbSoFar;
-        if (v > 0) profit++;
-        if (v <= -thresholdBb) below++;
-      }
-      withoutRakeback.profitShare[j] = profit / S;
-      withoutRakeback.belowThresholdNowShare[j] = below / S;
-    }
     if (acc !== acc) {
       col.sort();
       for (let r = 0; r < envRanks.length; r++) envPicked[r] = col[envRanks[r]];
@@ -1438,7 +1391,6 @@ export function buildCashResult(
       thresholdBb,
       profitShare,
       belowThresholdNowShare,
-      ...(withoutRakeback ? { withoutRakeback } : {}),
     },
     convergence: {
       x: convX,
