@@ -192,10 +192,7 @@ export function buildCashStatsCsv(result: CashResult): string {
     ["prob_profit_pct", num(s.probProfit * 100, 2)],
     ["prob_loss_pct", num(s.probLoss * 100, 2)],
     ["risk_threshold_bb", result.oddsOverDistance.thresholdBb],
-    [
-      "prob_below_threshold_ever_pct",
-      s.probBelowThresholdEver === null ? "" : num(s.probBelowThresholdEver * 100, 2),
-    ],
+    ["prob_below_threshold_ever_pct", num(s.probBelowThresholdEver * 100, 2)],
     ["ror_asymptotic_pct", num(s.riskOfRuinAsymptotic * 100, 2)],
     ["min_bankroll_ror_1pct_bb", num(s.minBankrollRoR1pctBb, 1)],
     ["min_bankroll_ror_5pct_bb", num(s.minBankrollRoR5pctBb, 1)],

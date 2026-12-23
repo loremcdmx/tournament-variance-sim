@@ -3278,12 +3278,20 @@ export const DICT = {
   // Cash results parity upgrades
   "cash.results.includeRb": { en: "Include rakeback", ru: "Учитывать рейкбек" },
   "cash.results.includeRbNote": {
-    en: "Off removes rakeback from EV, trajectories, odds and the final distribution; drawdowns and streaks stay as simulated.",
-    ru: "Без галочки рейкбек уходит из EV, траекторий, шансов и распределения финала; просадки и стрики остаются из симуляции.",
+    en: "Off recalculates the same hands without rakeback: EV, chances, drawdowns, streaks and bankroll.",
+    ru: "Без галочки те же раздачи пересчитываются без рейкбека: EV, шансы, просадки, стрики и банкролл.",
   },
   "cash.results.rbExcluded": {
-    en: "Rakeback is excluded. Still counted with it: drawdowns, upswings, streaks and the bankroll for this distance, so a drawdown can be smaller than the loss beside it. Chances that depend on the whole path show a dash.",
-    ru: "Рейкбек не учтён. С ним по-прежнему посчитаны просадки, апсвинги, стрики и банкролл на эту дистанцию, поэтому просадка может оказаться меньше итогового минуса. Шансы, для которых важен весь путь, показаны прочерком.",
+    en: "Rakeback is excluded: the same hands are recalculated without it.",
+    ru: "Рейкбек не учтён: те же раздачи пересчитаны без него.",
+  },
+  "cash.results.rbPending": {
+    en: "Recalculating without rakeback. The figures below still include it.",
+    ru: "Пересчитываю без рейкбека. Цифры ниже пока с ним.",
+  },
+  "cash.results.rbFailed": {
+    en: "Could not recalculate without rakeback: {detail}. The figures below include it.",
+    ru: "Не удалось пересчитать без рейкбека: {detail}. Цифры ниже с ним.",
   },
   "cash.results.bankrollTitle": { en: "Bankroll & Risk Sizing", ru: "Банкролл и риск-менеджмент" },
   "cash.results.bankrollNote": {

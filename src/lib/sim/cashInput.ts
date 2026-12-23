@@ -317,6 +317,22 @@ export function cashRakeModelled(input: CashInput): boolean {
     : input.rake.enabled;
 }
 
+/** The same run paying no rakeback. Rake stays modelled, so the paid rake is still reported. */
+export function cashInputWithoutRakeback(input: CashInput): CashInput {
+  return {
+    ...input,
+    rake: { ...input.rake, advertisedRbPct: 0 },
+    ...(input.stakes
+      ? {
+          stakes: input.stakes.map((row) => ({
+            ...row,
+            rake: { ...row.rake, advertisedRbPct: 0 },
+          })),
+        }
+      : {}),
+  };
+}
+
 export function normalizeCashInputForUi(
   raw: CashInputDraft | null | undefined,
   fallback: CashInput = DEFAULT_CASH_INPUT,

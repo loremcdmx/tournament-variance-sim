@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { LocaleProvider } from "@/lib/i18n/LocaleProvider";
 import { DICT } from "@/lib/i18n/dict";
 import { simulateCash } from "@/lib/sim/cashEngine";
-import { DEFAULT_CASH_INPUT } from "@/lib/sim/cashInput";
+import { cashInputWithoutRakeback, DEFAULT_CASH_INPUT } from "@/lib/sim/cashInput";
 import { CashResultsView } from "./CashResultsView";
 import { isEmptyHistogram, signTone } from "./CashResultsShared";
 
@@ -191,5 +191,38 @@ describe("infinite-horizon figures under winrate uncertainty", () => {
     const text = render({ wrBb100: 1.5, sdBb100: 100, wrStdErr: 0 });
     expect(text).not.toContain(escaped(note));
     expect(text).not.toContain(escaped(ru("cash.summary.riskOfRuinAsymptotic.tip.wrUncertainty")));
+  });
+});
+
+describe("include rakeback switched off", () => {
+  const withRb = simulateCash({ ...DEFAULT_CASH_INPUT, wrBb100: -2, hands: 20_000, nSimulations: 60, rake });
+  const bare = simulateCash(cashInputWithoutRakeback(withRb.echoInput));
+  const view = (props: Partial<React.ComponentProps<typeof CashResultsView>>) =>
+    renderToStaticMarkup(
+      <LocaleProvider>
+        <CashResultsView result={withRb} {...props} />
+      </LocaleProvider>,
+    );
+  const text = (s: string) => plain(s).replace(/&quot;/g, '"');
+  const cards = (s: string) => text(s).slice(text(s).indexOf(ru("cash.hero.expected")));
+
+  it("says the figures still include it until the rerun is ready", () => {
+    const pending = view({ includeRakeback: false });
+    expect(pending).toContain(escaped(ru("cash.results.rbPending")));
+    expect(cards(pending)).toBe(cards(view({})));
+  });
+
+  it("then shows every figure of the rerun", () => {
+    const off = view({ includeRakeback: false, withoutRakeback: bare });
+    expect(off).toContain(escaped(ru("cash.results.rbExcluded")));
+    expect(off).not.toContain(escaped(ru("cash.results.rbPending")));
+    expect(cards(off)).toBe(cards(view({ result: bare })));
+    expect(cards(off)).not.toBe(cards(view({})));
+  });
+
+  it("goes back to the run with rakeback when the box is on, and says why a rerun failed", () => {
+    const on = view({ withoutRakeback: bare });
+    expect(cards(on)).toBe(cards(view({})));
+    expect(view({ rakebackError: "boom" })).toContain("boom");
   });
 });

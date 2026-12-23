@@ -3,7 +3,6 @@ import { Card } from "@/components/ui/Section";
 import { useLocale, useT } from "@/lib/i18n/LocaleProvider";
 import { numberLocaleTag } from "@/lib/i18n/numberLocale";
 import { countOrDash } from "@/lib/results/formatters";
-import { shiftCashResultByRakeback } from "@/lib/results/cashTransforms";
 import {
   buildCashShareUrl,
   buildCashStatsCsv,
@@ -64,9 +63,18 @@ function saveCashUnit(unit: CashMoneyUnit): void {
 
 export function CashResultsView({
   result: rawResult,
+  withoutRakeback = null,
+  includeRakeback = true,
+  onIncludeRakebackChange,
+  rakebackError = null,
   stale = false,
 }: {
   result: CashResult;
+  /** The same hands paying no rakeback; null until they have been recalculated. */
+  withoutRakeback?: CashResult | null;
+  includeRakeback?: boolean;
+  onIncludeRakebackChange?: (include: boolean) => void;
+  rakebackError?: string | null;
   stale?: boolean;
 }) {
   const t = useT();
@@ -86,16 +94,13 @@ export function CashResultsView({
     saveLineStylePreset,
     DEFAULT_LINE_STYLE_PRESET,
   );
-  const [includeRakeback, setIncludeRakeback] = useState(true);
   const [showRiskLine, setShowRiskLine] = useState(true);
   const [showExtremes, setShowExtremes] = useState(false);
   const [copiedAction, setCopiedAction] = useState<"link" | "csv" | null>(null);
 
   const hasRakeback = rawResult.stats.meanRbEarnedBb > 0;
-  const result = useMemo(
-    () => shiftCashResultByRakeback(rawResult, includeRakeback),
-    [rawResult, includeRakeback],
-  );
+  const rakebackOff = hasRakeback && !includeRakeback;
+  const result = (rakebackOff && withoutRakeback) || rawResult;
 
   const s = result.stats;
   const bb = result.echoInput.bbSize;
@@ -117,7 +122,6 @@ export function CashResultsView({
   const hasWrUncertainty = (result.echoInput.wrStdErr ?? 0) > 0;
 
   const fmtPct = fmt.pct;
-  const fmtPctOrDash = (v: number | null) => (v === null ? "—" : fmtPct(v));
   const fmtMoney = (vBb: number) => fmt.money(vBb, moneyUnit, bb);
   const fmtMoneyOrInf = (vBb: number) =>
     Number.isFinite(vBb) ? fmtMoney(vBb) : "∞";
@@ -246,8 +250,8 @@ export function CashResultsView({
         "{threshold}",
         riskThresholdLabel,
       ),
-      value: fmtPctOrDash(s.probBelowThresholdEver),
-      tone: (s.probBelowThresholdEver ?? 0) > 0.05 ? "neg" : undefined,
+      value: fmtPct(s.probBelowThresholdEver),
+      tone: s.probBelowThresholdEver > 0.05 ? "neg" : undefined,
       tip: t("cash.summary.probBelowThresholdEver.tip"),
     },
     {
@@ -359,11 +363,11 @@ export function CashResultsView({
     },
     {
       label: t("cash.results.br.neverBelowZero"),
-      value: fmtPctOrDash(s.neverBelowZeroFrac),
+      value: fmtPct(s.neverBelowZeroFrac),
     },
     {
       label: t("cash.results.br.upNeverRisk"),
-      value: fmtPctOrDash(s.probUpNeverBelowThreshold),
+      value: fmtPct(s.probUpNeverBelowThreshold),
     },
   ];
 
@@ -409,7 +413,7 @@ export function CashResultsView({
         </div>
       )}
 
-      {/* Results action bar: global unit switch, post-run RB toggle, Share Link & CSV export */}
+      {/* Results action bar: global unit switch, RB toggle, Share Link & CSV export */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-[color:var(--color-border)]/75 bg-[color:var(--color-bg-elev)]/65 px-3.5 py-2.5">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
@@ -433,7 +437,7 @@ export function CashResultsView({
               <input
                 type="checkbox"
                 checked={includeRakeback}
-                onChange={(e) => setIncludeRakeback(e.target.checked)}
+                onChange={(e) => onIncludeRakebackChange?.(e.target.checked)}
                 className="h-3.5 w-3.5 cursor-pointer accent-[color:var(--color-accent)]"
               />
               <span>{t("cash.results.includeRb")}</span>
@@ -465,12 +469,21 @@ export function CashResultsView({
         </div>
       </div>
 
-      {hasRakeback && !includeRakeback && (
+      {rakebackError && (
+        <p
+          role="alert"
+          className="rounded-sm border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] leading-relaxed text-[color:var(--c-err-fg)]"
+        >
+          {t("cash.results.rbFailed").replace("{detail}", rakebackError)}
+        </p>
+      )}
+
+      {rakebackOff && (
         <p
           role="status"
           className="rounded-sm border border-[color:var(--color-border)]/70 bg-[color:var(--color-bg)]/55 px-3 py-2 text-[11px] leading-relaxed text-[color:var(--color-fg-muted)]"
         >
-          {t("cash.results.rbExcluded")}
+          {t(withoutRakeback ? "cash.results.rbExcluded" : "cash.results.rbPending")}
         </p>
       )}
 
