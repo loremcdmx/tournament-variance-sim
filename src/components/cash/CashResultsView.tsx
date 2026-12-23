@@ -100,6 +100,7 @@ export function CashResultsView({
 
   const hasRakeback = rawResult.stats.meanRbEarnedBb > 0;
   const rakebackOff = hasRakeback && !includeRakeback;
+  const rakebackPending = rakebackOff && !withoutRakeback;
   const result = (rakebackOff && withoutRakeback) || rawResult;
 
   const s = result.stats;
@@ -459,8 +460,9 @@ export function CashResultsView({
           </button>
           <button
             type="button"
+            disabled={rakebackPending}
             onClick={() => copyText(buildCashStatsCsv(result), "csv")}
-            className="rounded-sm border border-[color:var(--color-border)] bg-[color:var(--color-bg)]/60 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[color:var(--color-fg-muted)] transition-colors hover:border-[color:var(--color-accent)] hover:text-[color:var(--color-accent)]"
+            className="disabled:cursor-not-allowed disabled:opacity-50 rounded-sm border border-[color:var(--color-border)] bg-[color:var(--color-bg)]/60 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[color:var(--color-fg-muted)] transition-colors hover:border-[color:var(--color-accent)] hover:text-[color:var(--color-accent)]"
           >
             {copiedAction === "csv"
               ? t("cash.export.csvCopied")
@@ -483,7 +485,7 @@ export function CashResultsView({
           role="status"
           className="rounded-sm border border-[color:var(--color-border)]/70 bg-[color:var(--color-bg)]/55 px-3 py-2 text-[11px] leading-relaxed text-[color:var(--color-fg-muted)]"
         >
-          {t(withoutRakeback ? "cash.results.rbExcluded" : "cash.results.rbPending")}
+          {t(rakebackPending ? "cash.results.rbPending" : "cash.results.rbExcluded")}
         </p>
       )}
 

@@ -210,6 +210,11 @@ describe("include rakeback switched off", () => {
     const pending = view({ includeRakeback: false });
     expect(pending).toContain(escaped(ru("cash.results.rbPending")));
     expect(cards(pending)).toBe(cards(view({})));
+    // A copied table carries no such note, so it waits for the rerun.
+    const csvButton = (s: string) =>
+      s.match(new RegExp(`<button[^>]*>${ru("cash.export.csv")}</button>`))?.[0] ?? "";
+    expect(csvButton(pending)).toContain('disabled=""');
+    expect(csvButton(view({ includeRakeback: false, withoutRakeback: bare }))).toMatch(/^<button(?!.*disabled="").*$/);
   });
 
   it("then shows every figure of the rerun", () => {

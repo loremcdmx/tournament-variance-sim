@@ -306,6 +306,7 @@ export function useCashSimulation() {
       onDone: (bare) => setRakebackRerun({ base, result: bare }),
       onFail: (failure) => {
         setRakebackRerun(null);
+        if (includeRakebackRef.current) return;
         includeRakebackRef.current = true;
         setIncludeRakebackState(true);
         setRakebackError(failure);

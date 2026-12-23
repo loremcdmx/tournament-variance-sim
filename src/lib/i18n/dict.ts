@@ -3286,8 +3286,8 @@ export const DICT = {
     ru: "Рейкбек не учтён: те же раздачи пересчитаны без него.",
   },
   "cash.results.rbPending": {
-    en: "Recalculating without rakeback. The figures below still include it.",
-    ru: "Пересчитываю без рейкбека. Цифры ниже пока с ним.",
+    en: "The figures below still include rakeback: the recalculation without it is not ready yet.",
+    ru: "Цифры ниже пока с рейкбеком: пересчёт без него ещё не готов.",
   },
   "cash.results.rbFailed": {
     en: "Could not recalculate without rakeback: {detail}. The figures below include it.",
