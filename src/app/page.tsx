@@ -83,6 +83,7 @@ import {
   holdsBrItmTarget,
   type ItmTargetControls,
 } from "@/lib/ui/brItmDefault";
+import { isOpenedLinkUntouched, openedLinkKey } from "@/lib/ui/openedLink";
 
 function LoadingPanel() {
   const t = useT();
@@ -195,6 +196,11 @@ function isPureBattleRoyaleSchedule(schedule: TournamentRow[]): boolean {
   );
 }
 
+function clearShareHash(): void {
+  if (!window.location.hash.startsWith("#s=")) return;
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+}
+
 export default function Home() {
   const t = useT();
   const { locale } = useLocale();
@@ -206,6 +212,8 @@ export default function Home() {
   const [oceanVisited, setOceanVisited] = useState(false);
   const [cashVisited, setCashVisited] = useState(false);
   const initialStateLoadedRef = useRef(false);
+  /** Fingerprint of the opened share link until the visitor edits it. */
+  const openedLinkRef = useRef<string | null>(null);
   const [activeScenarioId, setActiveScenarioId] = useState<string | null>(null);
   const [shareLinkInvalid, setShareLinkInvalid] = useState(false);
   const [storageNotice, setStorageNotice] = useState<StorageNotice>("ok");
@@ -286,18 +294,17 @@ export default function Home() {
       setMode("cash");
     }
     const share = loadFromUrlHash();
-    if (share.kind !== "none") {
-      // A share link is a one-shot import: once applied, the hash must not
-      // keep winning over the user's own autosaved edits on every reload. One
-      // that failed to decode goes too, or it would sit in the address bar
-      // looking like the state on screen and get re-shared.
-      window.history.replaceState(
-        null,
-        "",
-        window.location.pathname + window.location.search,
-      );
-    }
+    // A link that failed to decode must not sit in the address bar looking like
+    // the state on screen and get re-shared. A good one stays until the first
+    // edit (see the autosave), so a reload still opens it.
+    if (share.kind === "invalid") clearShareHash();
     const fromUrl = share.kind === "state" ? share.state : null;
+    if (fromUrl) {
+      openedLinkRef.current = openedLinkKey(fromUrl.schedule, {
+        ...initialControls,
+        ...fromUrl.controls,
+      });
+    }
     const fromLocal = fromUrl ?? loadLocal();
     // Fresh random seed on every mount — users shouldn't see a pinned
     // "42" or a stale saved seed in the field. Run keeps this seed so
@@ -325,6 +332,18 @@ export default function Home() {
   useEffect(() => {
     if (!hydrated) return;
     const timeoutId = window.setTimeout(() => {
+      // A link that was only looked at must not replace the visitor's own saved
+      // schedule. From the first edit on it is theirs: it is saved, and the hash
+      // goes, or a reload would bring the link back over the edits.
+      if (openedLinkRef.current !== null) {
+        if (
+          isOpenedLinkUntouched(openedLinkRef.current, schedule, controls, brItmReplacedRef.current)
+        ) {
+          return;
+        }
+        openedLinkRef.current = null;
+        clearShareHash();
+      }
       const saved = saveLocal({ v: PERSISTED_STATE_VERSION, schedule, controls });
       setStorageNotice((prev) => nextStorageNotice(prev, saved));
     }, 200);

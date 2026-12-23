@@ -447,8 +447,8 @@ residual coefficient before being band-eligible.
   preset save writes the truncated state back. `loadLocal` and `loadUserPresets`
   first keep the untouched original under `tvs:state-overcap-backup` and
   `tvs:user-preset-overcap-backup:<id>` (dropped with the preset). Nothing reads
-  them back yet and the user is not told; a share link keeps no backup, its
-  hash is cleared on import. Only the first 300 rows are validated, so a bad row
+  them back yet and the user is not told; a share link keeps no backup, and its
+  hash is cleared at the first edit. Only the first 300 rows are validated, so a bad row
   past the cap no longer rejects the whole payload.
 - A share link carries only the `#s=` hash: `buildShareUrl` clears the sender's
   query string, so a link copied from an `?admin=1` session does not switch the
@@ -472,9 +472,19 @@ residual coefficient before being band-eligible.
   editor never removes the last row), and the page starts from its default. A
   `#s=` share hash that does not decode is cleared from the address bar and
   announced (`readShareHash`); a hash for any other purpose (`#changelog`) is not
-  a share link. The page does not listen for `hashchange`: importing a link into
-  an open tab would overwrite the autosave, which is the open share-link-vs-
-  autosave decision.
+  a share link. The page does not listen for `hashchange`, so a link pasted into
+  an open tab is not imported until a reload.
+- An opened share link is not autosaved until the first real edit (`openedLink.ts`):
+  the visitor's own saved schedule stays, and the `#s=` hash stays too, so a reload
+  opens the link again. The first edit saves the state and clears the hash together.
+  Clearing the hash at load instead makes a reload swap the link for the visitor's own
+  state. A new seed and the app's own Battle Royale ITM target are not edits, and a
+  field must not write on focus or blur without typing, or a click counts as one. The
+  smoke case `share-link-keeps-own-schedule` walks the fields.
+- There is no schedule CSV export here, only the import. The export button, and the
+  bugs reported against it (lost bounty share and ITM, labels run as formulas), belong
+  to the funfarm.pro and FF Study copies. This import refuses their 7-8 column rows
+  and keeps the quotes of a quoted label.
 - `saveLocal` / `saveUserPresets` return false on a refused write. Autosave
   failures raise a dismissible notice (`nextStorageNotice`), a refused preset
   save or import raises an alert; none of them used to say anything.
