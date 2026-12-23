@@ -1,5 +1,6 @@
+import { selectSortedRanks } from "@/lib/sim/orderStatistics";
 import { buildSchedulePassOrder } from "@/lib/sim/schedulePassOrder";
-import { histogramOf } from "@/lib/sim/simNumerics";
+import { countProfits, histogramOf, moneyTieEps } from "@/lib/sim/simNumerics";
 import type { SimulationResult, TournamentRow } from "@/lib/sim/types";
 
 // Ocean marks inherited jackpot ancestry. On long runs almost every sample
@@ -166,11 +167,8 @@ export function shiftResultByRakeback(
   // avoids a 0.1pp mismatch between them on real runs.
   let probProfit = Math.max(0, Math.min(1, 1 - cumBelow / totalCount));
   if (finalProfits && finalProfits.length > 0) {
-    let up = 0;
-    for (let s = 0; s < finalProfits.length; s++) {
-      if (finalProfits[s] > 0) up++;
-    }
-    probProfit = up / finalProfits.length;
+    const tieEps = moneyTieEps(result.totalBuyIn, result.tournamentsPerSample);
+    probProfit = countProfits(finalProfits, tieEps) / finalProfits.length;
   }
 
   // The stored bust mask belongs to the original paths. Removing RB can
@@ -178,6 +176,8 @@ export function shiftResultByRakeback(
   // shifted minima are unavailable, so omit this joint path statistic.
   const probUpNeverBusted = null;
 
+  let samplePaths: SimulationResult["samplePaths"] | undefined;
+  let envelopes: SimulationResult["envelopes"] | undefined;
   return {
     ...result,
     finalProfits,
@@ -203,25 +203,32 @@ export function shiftResultByRakeback(
       cvar95: result.stats.cvar95 - totalShift,
       cvar99: result.stats.cvar99 - totalShift,
     },
-    samplePaths: {
-      ...result.samplePaths,
-      paths: result.samplePaths.paths.map(shiftArr),
-      best: shiftArr(result.samplePaths.best),
-      worst: shiftArr(result.samplePaths.worst),
+    // Built on first read. The app keeps a game-only twin of every result for
+    // its scalars and histogram while the chart shows the stored curves, so the
+    // shifted copy of up to 1000 paths × 4001 points is usually never read.
+    get samplePaths() {
+      return (samplePaths ??= {
+        ...result.samplePaths,
+        paths: result.samplePaths.paths.map(shiftArr),
+        best: shiftArr(result.samplePaths.best),
+        worst: shiftArr(result.samplePaths.worst),
+      });
     },
-    envelopes: {
-      ...result.envelopes,
-      mean: shiftArr(result.envelopes.mean),
-      p05: shiftArr(result.envelopes.p05),
-      p95: shiftArr(result.envelopes.p95),
-      p15: shiftArr(result.envelopes.p15),
-      p85: shiftArr(result.envelopes.p85),
-      p025: shiftArr(result.envelopes.p025),
-      p975: shiftArr(result.envelopes.p975),
-      p0015: shiftArr(result.envelopes.p0015),
-      p9985: shiftArr(result.envelopes.p9985),
-      min: shiftArr(result.envelopes.min),
-      max: shiftArr(result.envelopes.max),
+    get envelopes() {
+      return (envelopes ??= {
+        ...result.envelopes,
+        mean: shiftArr(result.envelopes.mean),
+        p05: shiftArr(result.envelopes.p05),
+        p95: shiftArr(result.envelopes.p95),
+        p15: shiftArr(result.envelopes.p15),
+        p85: shiftArr(result.envelopes.p85),
+        p025: shiftArr(result.envelopes.p025),
+        p975: shiftArr(result.envelopes.p975),
+        p0015: shiftArr(result.envelopes.p0015),
+        p9985: shiftArr(result.envelopes.p9985),
+        min: shiftArr(result.envelopes.min),
+        max: shiftArr(result.envelopes.max),
+      });
     },
   };
 }
@@ -244,38 +251,67 @@ export function rebuildEnvelopesFromPaths(
   const p9985 = new Float64Array(len);
   const min = new Float64Array(len);
   const max = new Float64Array(len);
-  const scratch = new Float64Array(paths.length);
-  const lastIdx = Math.max(0, paths.length - 1);
-  const pick = (q: number) => {
+  const P = paths.length;
+  const lastIdx = P - 1;
+  // Each percentile reads the two sorted positions around `q × lastIdx`; only
+  // those positions are selected, not the whole column sorted.
+  const bands: Array<{ out: Float64Array; q: number }> = [
+    { out: min, q: 0 },
+    { out: p0015, q: 0.0015 },
+    { out: p025, q: 0.025 },
+    { out: p05, q: 0.05 },
+    { out: p15, q: 0.15 },
+    { out: p85, q: 0.85 },
+    { out: p95, q: 0.95 },
+    { out: p975, q: 0.975 },
+    { out: p9985, q: 0.9985 },
+    { out: max, q: 1 },
+  ];
+  const ranks = new Int32Array(bands.length * 2);
+  bands.forEach(({ q }, b) => {
+    ranks[2 * b] = Math.floor(q * lastIdx);
+    ranks[2 * b + 1] = Math.ceil(q * lastIdx);
+  });
+  ranks.sort();
+  const slotOf = (rank: number) => ranks.indexOf(rank);
+  const reads = bands.map(({ out, q }) => {
     const pos = q * lastIdx;
     const lo = Math.floor(pos);
-    const hi = Math.ceil(pos);
-    if (lo === hi) return scratch[lo];
-    const w = pos - lo;
-    return scratch[lo] + (scratch[hi] - scratch[lo]) * w;
-  };
+    return { out, lo: slotOf(lo), hi: slotOf(Math.ceil(pos)), w: pos - lo };
+  });
+  const picked = new Float64Array(ranks.length);
 
-  for (let t = 0; t < len; t++) {
-    let sum = 0;
-    for (let i = 0; i < paths.length; i++) {
+  // Every path is its own array, so reading one point across all of them misses
+  // the cache on each value. Gather a strip of points per path instead.
+  const STRIP = 16;
+  const strip = new Float64Array(STRIP * P);
+  for (let t0 = 0; t0 < len; t0 += STRIP) {
+    const cols = Math.min(STRIP, len - t0);
+    for (let i = 0; i < P; i++) {
       const path = paths[i];
-      const value =
-        t < path.length ? path[t] : path.length > 0 ? path[path.length - 1] : 0;
-      scratch[i] = value;
-      sum += value;
+      const last = path.length > 0 ? path[path.length - 1] : 0;
+      for (let c = 0; c < cols; c++) {
+        const t = t0 + c;
+        strip[c * P + i] = t < path.length ? path[t] : last;
+      }
     }
-    scratch.sort();
-    mean[t] = sum / paths.length;
-    min[t] = scratch[0];
-    max[t] = scratch[scratch.length - 1];
-    p0015[t] = pick(0.0015);
-    p025[t] = pick(0.025);
-    p05[t] = pick(0.05);
-    p15[t] = pick(0.15);
-    p85[t] = pick(0.85);
-    p95[t] = pick(0.95);
-    p975[t] = pick(0.975);
-    p9985[t] = pick(0.9985);
+    for (let c = 0; c < cols; c++) {
+      const t = t0 + c;
+      const offset = c * P;
+      let sum = 0;
+      for (let i = offset; i < offset + P; i++) sum += strip[i];
+      mean[t] = sum / P;
+      if (sum !== sum) {
+        // Selection cannot order a NaN; the typed-array sort puts it last.
+        const column = strip.subarray(offset, offset + P).sort();
+        for (let r = 0; r < ranks.length; r++) picked[r] = column[ranks[r]];
+      } else {
+        selectSortedRanks(strip, offset, P, ranks, picked);
+      }
+      for (const { out, lo, hi, w } of reads) {
+        out[t] = lo === hi ? picked[lo] : picked[lo] + (picked[hi] - picked[lo]) * w;
+      }
+    }
   }
 
   return {

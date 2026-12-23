@@ -8,6 +8,7 @@ import type { DictKey } from "@/lib/i18n/dict";
 import {
   joinObservedResultHubUsernames,
   parseObservedResultHubUsernames,
+  reconcileUsernamesDraft,
 } from "@/lib/sim/battleRoyaleLeaderboardUi";
 import { useResulthubLookup } from "@/lib/sim/useResulthubLookup";
 import { mergeResulthubSummary } from "@/lib/sim/resulthubControls";
@@ -169,7 +170,7 @@ export const BattleRoyaleLeaderboardControl = memo(function BattleRoyaleLeaderbo
   );
   const [usernamesDraft, setUsernamesDraft] = useState(persistedUsernamesJoined);
   useEffect(() => {
-    setUsernamesDraft(persistedUsernamesJoined);
+    setUsernamesDraft((draft) => reconcileUsernamesDraft(draft, persistedUsernamesJoined));
   }, [persistedUsernamesJoined]);
 
   const setObservedUsernamesDraft = (next: string) => {

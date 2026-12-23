@@ -140,6 +140,16 @@ export function joinObservedResultHubUsernames(names: readonly string[]): string
   return names.join(", ");
 }
 
+/**
+ * What the nick field shows once the stored list changed. While the text still
+ * parses to that list it is kept as typed: "bob, bob" stores one nick, and
+ * writing "bob" back would make "bob, bobby" impossible to type.
+ */
+export function reconcileUsernamesDraft(draft: string, stored: string): string {
+  const parsed = joinObservedResultHubUsernames(parseObservedResultHubUsernames(draft));
+  return parsed === stored ? draft : stored;
+}
+
 function normalizePointsByStake(
   value: unknown,
 ): BattleRoyaleLeaderboardObservedPointsByStake {

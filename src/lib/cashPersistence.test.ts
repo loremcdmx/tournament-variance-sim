@@ -61,4 +61,20 @@ describe("cashPersistence — share URL & CSV export", () => {
     expect(csv).toContain("min_bankroll_ror_1pct_bb,");
     expect(csv).toContain("kelly_bankroll_bb,");
   });
+
+  it("writes a negative amount as a number a spreadsheet can add up", () => {
+    const res = simulateCash({
+      ...DEFAULT_CASH_INPUT,
+      wrBb100: -20,
+      hands: 50_000,
+      nSimulations: 100,
+      rake: { ...DEFAULT_CASH_INPUT.rake, enabled: false },
+    });
+    const cells = new Map(
+      buildCashStatsCsv(res).split(/\r?\n/).map((line) => line.split(",") as [string, string]),
+    );
+    expect(cells.get("expected_ev_bb")).toBe("-10000.00");
+    expect(Number(cells.get("p05_final_bb"))).toBeLessThan(0);
+    expect([...cells.values()].filter((v) => v?.startsWith("'"))).toEqual([]);
+  });
 });

@@ -222,6 +222,11 @@ export interface CashResult {
     profitShare: Float64Array;
     /** P(bankroll <= -thresholdBb) at each checkpoint. */
     belowThresholdNowShare: Float64Array;
+    /** The same two shares with rakeback taken out of every path; absent when none was earned. */
+    withoutRakeback?: {
+      profitShare: Float64Array;
+      belowThresholdNowShare: Float64Array;
+    };
   };
   /** Convergence of sample-mean winrate as the MC progresses. */
   convergence: {
@@ -264,28 +269,37 @@ export interface CashResult {
     probProfit: number;
     /** P(final < 0). */
     probLoss: number;
-    /** Share of paths whose running minimum stayed >= 0 over the whole horizon. */
-    neverBelowZeroFrac: number;
-    /** Share of paths that finished > 0 AND never touched <= -thresholdBb. */
-    probUpNeverBelowThreshold: number;
+    /** Share of paths whose running minimum stayed >= 0 over the whole horizon.
+     *  Null in the view without rakeback: troughs are only known with it, and the
+     *  figure could contradict the shifted odds it is nested with. */
+    neverBelowZeroFrac: number | null;
+    /** Share of paths that finished > 0 AND never touched <= -thresholdBb.
+     *  Null in the view without rakeback, for the same reason. */
+    probUpNeverBelowThreshold: number | null;
     /** Share of paths whose running minimum touched `<= -thresholdBb`
      *  WITHIN the simulated horizon. This is finite-horizon RoR and
      *  underestimates the asymptotic risk on short samples. See
-     *  `riskOfRuinAsymptotic` for the long-run closed-form. */
-    probBelowThresholdEver: number;
+     *  `riskOfRuinAsymptotic` for the long-run closed-form. Null in the view
+     *  without rakeback, as `neverBelowZeroFrac`. */
+    probBelowThresholdEver: number | null;
+    /** P(true winrate ≤ 0) under `wrStdErr`; 0 or 1 when the winrate is taken as known. */
+    probTrueWrNonPositive: number;
     /**
-     * Closed-form infinite-horizon Risk of Ruin for the schedule's
-     * effective drift / variance per hand.
+     * Closed-form infinite-horizon Risk of Ruin for the schedule's effective
+     * drift / variance per hand, averaged over the winrate uncertainty.
      */
     riskOfRuinAsymptotic: number;
-    /** Closed-form Brownian recommended bankrolls (BB) for 1% / 5% / 10% asymptotic RoR. */
+    /**
+     * Closed-form Brownian recommended bankrolls (BB) for 1% / 5% / 10% of the
+     * same RoR. Infinity once `probTrueWrNonPositive` reaches the target.
+     */
     minBankrollRoR1pctBb: number;
     minBankrollRoR5pctBb: number;
     minBankrollRoR10pctBb: number;
     /** Empirical finite-horizon minimum bankrolls (BB) strictly exceeding (1 - alpha) of worst troughs. */
     minBankrollEmpirical1pctBb: number;
     minBankrollEmpirical5pctBb: number;
-    /** Full-Kelly optimal bankroll `σ² / μ` in BB (Infinity when μ <= 0). */
+    /** Full-Kelly optimal bankroll `σ² / μ` in BB at the entered winrate (Infinity when μ <= 0). */
     kellyBankrollBb: number;
     /** Distribution landmarks for max drawdown. */
     maxDrawdownMean: number;

@@ -75,9 +75,48 @@ export function normalCdf(z: number): number {
   return 0.5 * (1 + sign * y);
 }
 
-export function countProfits(arr: Float64Array): number {
+/**
+ * `exp(expArg) · Φ(z)` where `expArg − z²/2 = combinedExp`. The two factors
+ * overflow and underflow separately once z is deep in the lower tail, so there
+ * the exponents are combined and only the tail ratio is approximated.
+ */
+export function expTiltedNormalCdf(expArg: number, z: number, combinedExp: number): number {
+  if (z < -8) {
+    const inv = 1 / (z * z);
+    const mills =
+      1 - inv + 3 * inv ** 2 - 15 * inv ** 3 + 105 * inv ** 4 - 945 * inv ** 5;
+    return (Math.exp(combinedExp) * mills) / (-z * Math.sqrt(2 * Math.PI));
+  }
+  if (z < 0) {
+    const t = 1 / (1 + 0.3275911 * (-z / Math.SQRT2));
+    const erfcFactor =
+      ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t +
+        0.254829592) *
+      t;
+    return 0.5 * erfcFactor * Math.exp(combinedExp);
+  }
+  return Math.exp(expArg) * normalCdf(z);
+}
+
+/** Float tie tolerance of one entry, relative to its ticket so it scales with the stakes. */
+export const MONEY_TIE_TOLERANCE = 1e-9;
+
+/**
+ * Tie tolerance of a whole run, relative to its average ticket. Prizes and costs
+ * are whole cents, but a run that ends exactly at zero or loses exactly the
+ * bankroll sums to a residue on either side of it, and the side depends on the
+ * stake. The residue grows faster than the distance: about 2e-9 of the ticket
+ * after 200 000 tournaments, hence wider than the tolerance of one entry.
+ */
+const RUN_TIE_TOLERANCE = 1e-7;
+
+export function moneyTieEps(totalCost: number, tournaments: number): number {
+  return tournaments > 0 ? RUN_TIE_TOLERANCE * (totalCost / tournaments) : 0;
+}
+
+export function countProfits(arr: ArrayLike<number>, tieEps: number): number {
   let n = 0;
-  for (let i = 0; i < arr.length; i++) if (arr[i] > 0) n++;
+  for (let i = 0; i < arr.length; i++) if (arr[i] > tieEps) n++;
   return n;
 }
 

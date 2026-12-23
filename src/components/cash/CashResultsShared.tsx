@@ -313,7 +313,7 @@ function SummaryPill({
         background: meta.badgeBg,
       }}
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <span className="flex items-center gap-1 text-[10px] uppercase tracking-[0.12em] text-[color:var(--color-fg-muted)]">
           {label}
           {tip && (
@@ -330,7 +330,7 @@ function SummaryPill({
             </button>
           )}
         </span>
-        <span className={`font-mono text-[13px] font-semibold tabular-nums ${toneClass}`}>
+        <span className={`ml-auto font-mono text-[13px] font-semibold tabular-nums ${toneClass}`}>
           {value}
         </span>
       </div>
@@ -357,7 +357,7 @@ export function DetailList({
   const meta = CASH_ACCENT_META[accent];
   return (
     <div
-      className="flex h-full flex-col gap-3 rounded-sm border p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
+      className="flex flex-1 flex-col gap-3 rounded-sm border p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]"
       style={{
         borderColor: meta.panelBorder,
         background: meta.panelBg,

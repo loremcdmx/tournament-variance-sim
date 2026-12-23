@@ -129,6 +129,9 @@ export function UplotChart({
 
     const ro = new ResizeObserver(() => {
       const w = host.clientWidth || 600;
+      // An observer reports once as soon as it is attached, and `setSize` redraws
+      // every series even at the size the plot already has.
+      if (w === plot.width) return;
       plot.setSize({ width: w, height });
     });
     ro.observe(host);

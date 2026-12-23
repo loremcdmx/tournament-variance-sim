@@ -114,7 +114,10 @@ export function CashResultsView({
     Math.min(visibleRuns, maxVisibleRuns),
   );
 
+  const hasWrUncertainty = (result.echoInput.wrStdErr ?? 0) > 0;
+
   const fmtPct = fmt.pct;
+  const fmtPctOrDash = (v: number | null) => (v === null ? "—" : fmtPct(v));
   const fmtMoney = (vBb: number) => fmt.money(vBb, moneyUnit, bb);
   const fmtMoneyOrInf = (vBb: number) =>
     Number.isFinite(vBb) ? fmtMoney(vBb) : "∞";
@@ -243,8 +246,8 @@ export function CashResultsView({
         "{threshold}",
         riskThresholdLabel,
       ),
-      value: fmtPct(s.probBelowThresholdEver),
-      tone: s.probBelowThresholdEver > 0.05 ? "neg" : undefined,
+      value: fmtPctOrDash(s.probBelowThresholdEver),
+      tone: (s.probBelowThresholdEver ?? 0) > 0.05 ? "neg" : undefined,
       tip: t("cash.summary.probBelowThresholdEver.tip"),
     },
     {
@@ -252,9 +255,16 @@ export function CashResultsView({
       label: t("cash.summary.riskOfRuinAsymptotic"),
       value: fmtPct(s.riskOfRuinAsymptotic),
       tone: s.riskOfRuinAsymptotic > 0.05 ? "neg" : undefined,
-      tip: mixBreakdown
-        ? t("cash.summary.riskOfRuinAsymptotic.tip.mix")
-        : t("cash.summary.riskOfRuinAsymptotic.tip"),
+      tip: [
+        t(
+          mixBreakdown
+            ? "cash.summary.riskOfRuinAsymptotic.tip.mix"
+            : "cash.summary.riskOfRuinAsymptotic.tip",
+        ),
+        ...(hasWrUncertainty
+          ? [t("cash.summary.riskOfRuinAsymptotic.tip.wrUncertainty")]
+          : []),
+      ].join(" "),
     },
   ];
 
@@ -349,11 +359,11 @@ export function CashResultsView({
     },
     {
       label: t("cash.results.br.neverBelowZero"),
-      value: fmtPct(s.neverBelowZeroFrac),
+      value: fmtPctOrDash(s.neverBelowZeroFrac),
     },
     {
       label: t("cash.results.br.upNeverRisk"),
-      value: fmtPct(s.probUpNeverBelowThreshold),
+      value: fmtPctOrDash(s.probUpNeverBelowThreshold),
     },
   ];
 
@@ -455,6 +465,15 @@ export function CashResultsView({
         </div>
       </div>
 
+      {hasRakeback && !includeRakeback && (
+        <p
+          role="status"
+          className="rounded-sm border border-[color:var(--color-border)]/70 bg-[color:var(--color-bg)]/55 px-3 py-2 text-[11px] leading-relaxed text-[color:var(--color-fg-muted)]"
+        >
+          {t("cash.results.rbExcluded")}
+        </p>
+      )}
+
       <HeroGrid items={heroStats} />
 
       <Card className="data-surface-card p-4">
@@ -530,15 +549,23 @@ export function CashResultsView({
 
       {/* Bankroll & Risk Sizing + Distribution & Risk Ratios (MTT parity) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card className="data-surface-card p-4">
+        <Card className="data-surface-card flex flex-col p-4">
           <ChartTitle
             suit="club"
             title={t("cash.results.bankrollTitle")}
             note={t("cash.results.bankrollNote")}
           />
           <DetailList rows={bankrollRows} accent="club" />
+          {hasWrUncertainty && (
+            <p className="mt-3 text-[11px] leading-relaxed text-[color:var(--color-fg-muted)]">
+              {t("cash.results.wrUncertaintyNote").replace(
+                "{p}",
+                fmtPct(s.probTrueWrNonPositive),
+              )}
+            </p>
+          )}
         </Card>
-        <Card className="data-surface-card p-4">
+        <Card className="data-surface-card flex flex-col p-4">
           <ChartTitle
             suit="spade"
             title={t("cash.results.advancedTitle")}

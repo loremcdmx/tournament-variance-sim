@@ -25,6 +25,7 @@
 
 import { upsampleToGrid } from "./grids";
 import { selectQuantilesFromCopy, selectSortedRanks } from "./orderStatistics";
+import { expTiltedNormalCdf, normalCdf } from "./simNumerics";
 import {
   STREAM_CASH,
   STREAM_CASH_WR,
@@ -381,6 +382,62 @@ export function compileStakeSchedule(input: CashInput): CompiledStakeSchedule {
   }
 
   return { rows: compiledRows, segments };
+}
+
+/**
+ * Rakeback earned by each hand of `handIdx` (ascending), in reference bb. Rows
+ * of a stake mix pay different rakeback and take turns in blocks, so the share
+ * earned mid-way is not `total · hand / hands`.
+ */
+export function cumulativeRakebackBb(
+  input: CashInput,
+  handIdx: ArrayLike<number>,
+): Float64Array {
+  const { rows, segments } = compileStakeSchedule(input);
+  const out = new Float64Array(handIdx.length);
+  let segIx = 0;
+  let segStart = 0;
+  let earned = 0;
+  for (let j = 0; j < handIdx.length; j++) {
+    const hand = handIdx[j];
+    while (segIx < segments.length - 1 && segments[segIx].endHand <= hand) {
+      const { rowIx, endHand } = segments[segIx];
+      earned += rows[rowIx].rbPerHand * (endHand - segStart);
+      segStart = endHand;
+      segIx++;
+    }
+    out[j] = earned + rows[segments[segIx].rowIx].rbPerHand * (hand - segStart);
+  }
+  return out;
+}
+
+/** Checkpoint envelopes on the trajectory grid, kept inside its pointwise extremes. */
+export function upsampleCashEnvelopes(
+  env: CashEnvelopes,
+  xHi: Int32Array,
+  hiResMin: Float64Array,
+  hiResMax: Float64Array,
+): CashEnvelopes {
+  const upsampleClamp = (src: Float64Array): Float64Array => {
+    const up = upsampleToGrid(src, env.x, xHi);
+    for (let j = 0; j < xHi.length; j++) {
+      if (up[j] < hiResMin[j]) up[j] = hiResMin[j];
+      else if (up[j] > hiResMax[j]) up[j] = hiResMax[j];
+    }
+    return up;
+  };
+  return {
+    x: xHi,
+    mean: upsampleClamp(env.mean),
+    p05: upsampleClamp(env.p05),
+    p95: upsampleClamp(env.p95),
+    p15: upsampleClamp(env.p15),
+    p85: upsampleClamp(env.p85),
+    p025: upsampleClamp(env.p025),
+    p975: upsampleClamp(env.p975),
+    min: hiResMin,
+    max: hiResMax,
+  };
 }
 
 // Envelope columns: O(S) selection per column via Floyd-Rivest.
@@ -772,6 +829,91 @@ function tenthBbAbove(value: number): number {
   return (tenths + 1) / 10;
 }
 
+/** SE of the schedule's per-hand winrate in reference BB: one shift per career, scaled by each row's BB size. */
+export function cashWrSePerHand(
+  input: Pick<CashInput, "hands" | "wrStdErr">,
+  rows: readonly { rowHands: number; scale: number }[],
+): number {
+  const wrStdErr = Math.max(0, input.wrStdErr ?? 0);
+  if (wrStdErr <= 0 || input.hands <= 0) return 0;
+  const scaledHands = rows.reduce((sum, row) => sum + row.rowHands * row.scale, 0);
+  return (wrStdErr / 100) * (scaledHands / input.hands);
+}
+
+/**
+ * Closed-form infinite-horizon risk of a Brownian bankroll with the given
+ * per-hand variance and a per-hand winrate drawn once per career from
+ * `N(wrPerHand, wrSePerHand²)`, the distribution the paths are simulated with.
+ * With no uncertainty this is the usual `exp(−2·B·μ/σ²)`.
+ */
+export function cashAsymptoticRisk(
+  wrPerHand: number,
+  varPerHand: number,
+  thresholdBb: number,
+  wrSePerHand: number,
+): Pick<
+  CashResult["stats"],
+  | "probTrueWrNonPositive"
+  | "riskOfRuinAsymptotic"
+  | "minBankrollRoR1pctBb"
+  | "minBankrollRoR5pctBb"
+  | "minBankrollRoR10pctBb"
+  | "kellyBankrollBb"
+> {
+  const wrZ = wrPerHand / wrSePerHand;
+  const probTrueWrNonPositive =
+    wrSePerHand > 0 ? normalCdf(-wrZ) : wrPerHand <= 0 ? 1 : 0;
+
+  // Zero variance is checked BEFORE wr <= 0 so a deterministic zero-drift,
+  // zero-variance path reports RoR = 0, not 1.
+  const ruinProb = (bankrollBb: number): number => {
+    if (varPerHand <= 0) {
+      if (wrSePerHand > 0) return probTrueWrNonPositive;
+      return wrPerHand < 0 ? 1 : 0;
+    }
+    if (wrSePerHand <= 0) {
+      return wrPerHand <= 0 ? 1 : Math.exp((-2 * bankrollBb * wrPerHand) / varPerHand);
+    }
+    // ∫ exp(−a·w) over w > 0 of the winrate density, plus certain ruin at w ≤ 0.
+    const a = (2 * bankrollBb) / varPerHand;
+    const winning = expTiltedNormalCdf(
+      -a * wrPerHand + 0.5 * (a * wrSePerHand) ** 2,
+      wrZ - a * wrSePerHand,
+      -0.5 * wrZ * wrZ,
+    );
+    return Math.min(1, probTrueWrNonPositive + winning);
+  };
+  const bankrollFor = (alpha: number): number => {
+    if (varPerHand <= 0) return ruinProb(0) > alpha ? Infinity : 0;
+    if (wrPerHand <= 0) return Infinity;
+    const atKnownWinrate = (-varPerHand * Math.log(alpha)) / (2 * wrPerHand);
+    if (wrSePerHand <= 0) return atKnownWinrate;
+    if (probTrueWrNonPositive >= alpha) return Infinity;
+    let lo = 0;
+    let hi = atKnownWinrate;
+    while (ruinProb(hi) > alpha) {
+      lo = hi;
+      hi *= 2;
+      if (!Number.isFinite(hi)) return Infinity;
+    }
+    for (let i = 0; i < 60; i++) {
+      const mid = 0.5 * (lo + hi);
+      if (ruinProb(mid) > alpha) lo = mid;
+      else hi = mid;
+    }
+    return hi;
+  };
+  return {
+    probTrueWrNonPositive,
+    riskOfRuinAsymptotic: ruinProb(thresholdBb),
+    minBankrollRoR1pctBb: bankrollFor(0.01),
+    minBankrollRoR5pctBb: bankrollFor(0.05),
+    minBankrollRoR10pctBb: bankrollFor(0.1),
+    kellyBankrollBb:
+      wrPerHand > 0 && varPerHand > 0 ? varPerHand / wrPerHand : Infinity,
+  };
+}
+
 /**
  * Merge N shards into a full `CashResult`. Uses Floyd-Rivest order statistics
  * (`selectSortedRanks`) instead of full sorts and gathers envelope columns
@@ -827,6 +969,14 @@ export function buildCashResult(
   const envMax = new Float64Array(envK1);
   const profitShare = new Float64Array(envK1);
   const belowThresholdNowShare = new Float64Array(envK1);
+  const rbByCheckpoint = cumulativeRakebackBb(input, envGrid.checkpointIdx);
+  const withoutRakeback =
+    rbByCheckpoint[envK1 - 1] > 0
+      ? {
+          profitShare: new Float64Array(envK1),
+          belowThresholdNowShare: new Float64Array(envK1),
+        }
+      : undefined;
   const col = new Float64Array(S);
   const qRankS = (p: number) =>
     Math.min(S - 1, Math.max(0, Math.floor(p * (S - 1))));
@@ -862,6 +1012,18 @@ export function buildCashResult(
     mean_[j] = acc / S;
     profitShare[j] = profitCount / S;
     belowThresholdNowShare[j] = belowThresholdNowCount / S;
+    if (withoutRakeback) {
+      const rbSoFar = rbByCheckpoint[j];
+      let profit = 0;
+      let below = 0;
+      for (let s = 0; s < S; s++) {
+        const v = col[s] - rbSoFar;
+        if (v > 0) profit++;
+        if (v <= -thresholdBb) below++;
+      }
+      withoutRakeback.profitShare[j] = profit / S;
+      withoutRakeback.belowThresholdNowShare[j] = below / S;
+    }
     if (acc !== acc) {
       col.sort();
       for (let r = 0; r < envRanks.length; r++) envPicked[r] = col[envRanks[r]];
@@ -977,26 +1139,7 @@ export function buildCashResult(
     max: envMax,
   };
 
-  const upsampleClamp = (src: Float64Array): Float64Array => {
-    const up = upsampleToGrid(src, envGrid.checkpointIdx, xHi);
-    for (let j = 0; j < hiLen; j++) {
-      if (up[j] < hiResMin[j]) up[j] = hiResMin[j];
-      else if (up[j] > hiResMax[j]) up[j] = hiResMax[j];
-    }
-    return up;
-  };
-  const hiResEnvelopes: CashEnvelopes = {
-    x: xHi,
-    mean: upsampleClamp(mean_),
-    p05: upsampleClamp(p05),
-    p95: upsampleClamp(p95),
-    p15: upsampleClamp(p15),
-    p85: upsampleClamp(p85),
-    p025: upsampleClamp(p025),
-    p975: upsampleClamp(p975),
-    min: hiResMin,
-    max: hiResMax,
-  };
+  const hiResEnvelopes = upsampleCashEnvelopes(envelopes, xHi, hiResMin, hiResMax);
 
   // Scalar stats (selection-based, no full sorts) ----------------------------
   let sumFinal = 0;
@@ -1196,29 +1339,19 @@ export function buildCashResult(
       ? ((sdFinalBb / Math.sqrt(S)) / input.hands) * 100
       : 0;
 
-  // Closed-form infinite-horizon RoR (check zero variance BEFORE wr <= 0 so a
-  // deterministic zero-drift, zero-variance path reports RoR = 0, not 1).
-  const riskOfRuinAsymptotic =
-    varPerHandRefBb <= 0
-      ? wrPerHandRefBb < 0
-        ? 1
-        : 0
-      : wrPerHandRefBb <= 0
-        ? 1
-        : Math.exp((-2 * thresholdBb * wrPerHandRefBb) / varPerHandRefBb);
-
-  const brownianBankroll = (alpha: number): number => {
-    if (varPerHandRefBb <= 0) return wrPerHandRefBb < 0 ? Infinity : 0;
-    if (wrPerHandRefBb <= 0) return Infinity;
-    return (-varPerHandRefBb * Math.log(alpha)) / (2 * wrPerHandRefBb);
-  };
-  const minBankrollRoR1pctBb = brownianBankroll(0.01);
-  const minBankrollRoR5pctBb = brownianBankroll(0.05);
-  const minBankrollRoR10pctBb = brownianBankroll(0.1);
-  const kellyBankrollBb =
-    wrPerHandRefBb > 0 && varPerHandRefBb > 0
-      ? varPerHandRefBb / wrPerHandRefBb
-      : Infinity;
+  const {
+    probTrueWrNonPositive,
+    riskOfRuinAsymptotic,
+    minBankrollRoR1pctBb,
+    minBankrollRoR5pctBb,
+    minBankrollRoR10pctBb,
+    kellyBankrollBb,
+  } = cashAsymptoticRisk(
+    wrPerHandRefBb,
+    varPerHandRefBb,
+    thresholdBb,
+    cashWrSePerHand(input, rows),
+  );
 
   const mixBreakdown =
     input.stakes && input.stakes.length > 1
@@ -1305,6 +1438,7 @@ export function buildCashResult(
       thresholdBb,
       profitShare,
       belowThresholdNowShare,
+      ...(withoutRakeback ? { withoutRakeback } : {}),
     },
     convergence: {
       x: convX,
@@ -1339,6 +1473,7 @@ export function buildCashResult(
       neverBelowZeroFrac: neverBelowZeroCount / S,
       probUpNeverBelowThreshold: upNeverBelowThresholdCount / S,
       probBelowThresholdEver: belowThresholdEver / S,
+      probTrueWrNonPositive,
       riskOfRuinAsymptotic,
       minBankrollRoR1pctBb,
       minBankrollRoR5pctBb,

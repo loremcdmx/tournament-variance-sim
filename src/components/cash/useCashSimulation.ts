@@ -21,7 +21,11 @@ import type {
   CashShardRequest,
   CashWorkerResponse,
 } from "@/lib/sim/cashWorker";
-import { workerFailureDetail, type CashRunError } from "./cashRunState";
+import {
+  learnCashRate,
+  workerFailureDetail,
+  type CashRunError,
+} from "./cashRunState";
 
 export type CashRunStatus = "idle" | "running" | "done" | "error";
 export type CashRunStage = "simulating" | "building";
@@ -68,6 +72,7 @@ export function useCashSimulation() {
   const jobIdRef = useRef(0);
   const poolRef = useRef<Worker[] | null>(null);
   const poolBusyRef = useRef(false);
+  const pendingHighRateRef = useRef<number | null>(null);
 
   const destroyPool = useCallback(() => {
     const pool = poolRef.current;
@@ -244,18 +249,18 @@ export function useCashSimulation() {
         if (msg.type === "cash-build-result") {
           cleanupHandlers();
           const elapsed = performance.now() - t0;
-          const totalWork = Math.max(1, snapshot.hands * snapshot.nSimulations);
-          if (elapsed > 40) {
-            const observed = elapsed / totalWork;
-            const prev = loadCashRate();
-            const nextRate =
-              prev == null
-                ? observed
-                : observed > prev * 3 || observed < prev / 3
-                  ? prev
-                  : prev * 0.4 + observed * 0.6;
-            saveCashRate(nextRate);
-            setRateMsPerHand(nextRate);
+          const update = learnCashRate({
+            elapsedMs: elapsed,
+            totalHands: snapshot.hands * snapshot.nSimulations,
+            prevRate: loadCashRate(),
+            pendingHigh: pendingHighRateRef.current,
+          });
+          if (update.nextRate != null) {
+            saveCashRate(update.nextRate);
+            setRateMsPerHand(update.nextRate);
+          }
+          if (update.pendingHigh !== undefined) {
+            pendingHighRateRef.current = update.pendingHigh;
           }
           setResult(msg.result);
           setResultInput(snapshot);

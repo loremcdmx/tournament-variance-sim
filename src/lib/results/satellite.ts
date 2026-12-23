@@ -71,6 +71,22 @@ export function integerBinLabel(lo: number, hi: number): string {
   return from >= to ? String(from) : `${from} – ${to}`;
 }
 
+/** Rakeback the satellite rows return over one session, already part of `netPerSession`. */
+export function satelliteRakebackPerSession(
+  schedule: readonly TournamentRow[],
+  scheduleRepeats: number,
+  rbFrac: number,
+): number {
+  if (!(rbFrac > 0)) return 0;
+  return schedule.reduce(
+    (sum, row) =>
+      row.payoutStructure === "satellite-ticket"
+        ? sum + rbFrac * row.rake * row.buyIn * row.count * scheduleRepeats
+        : sum,
+    0,
+  );
+}
+
 export function computeSatelliteStats(
   result: SimulationResult,
   schedule: TournamentRow[],

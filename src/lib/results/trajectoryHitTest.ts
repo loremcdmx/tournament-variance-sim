@@ -167,64 +167,104 @@ function segmentSearchBounds(
   return hi > lo ? [lo, hi] : fallback;
 }
 
+/**
+ * Hit test for one cursor position against many series that share `xArr`.
+ * The returned function gives the exact distance when it is below `limit` and
+ * some value not below it otherwise: a hover over a thousand runs asks about
+ * every one of them, and almost all pass far above or below the cursor.
+ */
+export function createSeriesHitTest(
+  cursor: PlotCursorProjection,
+  xArr: ArrayLike<number>,
+): (yArr: ArrayLike<number | null>, limit?: number) => number {
+  let boundsLen = -1;
+  let lo = 0;
+  let hi = 0;
+  return (yArr, limit = Infinity) => {
+    const len = Math.min(xArr.length, yArr.length);
+    if (len <= 0) return Infinity;
+    if (len !== boundsLen) {
+      boundsLen = len;
+      [lo, hi] = segmentSearchBounds(cursor, xArr, len);
+    }
+    const idx = Math.max(0, Math.min(len - 1, cursor.idx));
+
+    if (limit < Infinity) {
+      // Everything measured below lies between the lowest and the highest of
+      // these values, so their vertical gap to the cursor bounds the distance.
+      const own = yArr[idx];
+      let yLo = own != null && Number.isFinite(own) ? own : Infinity;
+      let yHi = own != null && Number.isFinite(own) ? own : -Infinity;
+      for (let i = lo; i <= hi; i++) {
+        const y = yArr[i];
+        if (y == null || !Number.isFinite(y)) continue;
+        if (y < yLo) yLo = y;
+        if (y > yHi) yHi = y;
+      }
+      if (yLo > yHi) return Infinity;
+      const a = valToPos(cursor, yLo, "y");
+      const b = valToPos(cursor, yHi, "y");
+      const gap = Math.max(Math.min(a, b) - cursor.top, cursor.top - Math.max(a, b));
+      if (gap >= limit) return gap;
+    }
+
+    let best = Infinity;
+    for (let i = lo; i < hi; i++) {
+      const x0 = xArr[i];
+      const y0 = yArr[i];
+      const x1 = xArr[i + 1];
+      const y1 = yArr[i + 1];
+      if (
+        x0 == null ||
+        y0 == null ||
+        x1 == null ||
+        y1 == null ||
+        !Number.isFinite(x0) ||
+        !Number.isFinite(y0) ||
+        !Number.isFinite(x1) ||
+        !Number.isFinite(y1)
+      ) {
+        continue;
+      }
+
+      const clipped = clipSegmentToPlotRect(
+        valToPos(cursor, x0, "x"),
+        valToPos(cursor, y0, "y"),
+        valToPos(cursor, x1, "x"),
+        valToPos(cursor, y1, "y"),
+        cursor.plotWidth,
+        cursor.plotHeight,
+      );
+      if (!clipped) continue;
+      const d = pointToSegmentDistancePx(cursor.left, cursor.top, ...clipped);
+      if (Number.isFinite(d) && d < best) best = d;
+    }
+
+    if (best < Infinity) return best;
+
+    const x = xArr[idx];
+    const y = yArr[idx];
+    if (
+      x == null ||
+      y == null ||
+      !Number.isFinite(x) ||
+      !Number.isFinite(y)
+    ) {
+      return Infinity;
+    }
+    const px = valToPos(cursor, x, "x");
+    const py = valToPos(cursor, y, "y");
+    if (px < 0 || px > cursor.plotWidth || py < 0 || py > cursor.plotHeight) {
+      return Infinity;
+    }
+    return Math.hypot(cursor.left - px, cursor.top - py);
+  };
+}
+
 export function visualDistanceToSeries(
   cursor: PlotCursorProjection,
   xArr: ArrayLike<number>,
   yArr: ArrayLike<number | null>,
 ): number {
-  const len = Math.min(xArr.length, yArr.length);
-  if (len <= 0) return Infinity;
-  const [lo, hi] = segmentSearchBounds(cursor, xArr, len);
-  let best = Infinity;
-
-  for (let i = lo; i < hi; i++) {
-    const x0 = xArr[i];
-    const y0 = yArr[i];
-    const x1 = xArr[i + 1];
-    const y1 = yArr[i + 1];
-    if (
-      x0 == null ||
-      y0 == null ||
-      x1 == null ||
-      y1 == null ||
-      !Number.isFinite(x0) ||
-      !Number.isFinite(y0) ||
-      !Number.isFinite(x1) ||
-      !Number.isFinite(y1)
-    ) {
-      continue;
-    }
-
-    const clipped = clipSegmentToPlotRect(
-      valToPos(cursor, x0, "x"),
-      valToPos(cursor, y0, "y"),
-      valToPos(cursor, x1, "x"),
-      valToPos(cursor, y1, "y"),
-      cursor.plotWidth,
-      cursor.plotHeight,
-    );
-    if (!clipped) continue;
-    const d = pointToSegmentDistancePx(cursor.left, cursor.top, ...clipped);
-    if (Number.isFinite(d) && d < best) best = d;
-  }
-
-  if (best < Infinity) return best;
-
-  const idx = Math.max(0, Math.min(len - 1, cursor.idx));
-  const x = xArr[idx];
-  const y = yArr[idx];
-  if (
-    x == null ||
-    y == null ||
-    !Number.isFinite(x) ||
-    !Number.isFinite(y)
-  ) {
-    return Infinity;
-  }
-  const px = valToPos(cursor, x, "x");
-  const py = valToPos(cursor, y, "y");
-  if (px < 0 || px > cursor.plotWidth || py < 0 || py > cursor.plotHeight) {
-    return Infinity;
-  }
-  return Math.hypot(cursor.left - px, cursor.top - py);
+  return createSeriesHitTest(cursor, xArr)(yArr);
 }

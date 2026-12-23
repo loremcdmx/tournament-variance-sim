@@ -275,6 +275,19 @@ describe("applyGameType format switches", () => {
     expect(viaBoth.bountyFraction).toBe(0.4);
   });
 
+  it.each(["freezeout", "pko", "mystery"] as const)(
+    "gives the player's own fee back on the way from Battle Royale to %s",
+    (next) => {
+      const br = switchTo(pko5000(), "mystery-royale");
+      const total = br.buyIn * (1 + br.rake);
+      const back = switchTo(br, next);
+      expect(back.rake).toBeCloseTo(0.1, 12);
+      expect(back.buyIn * (1 + back.rake)).toBeCloseTo(total, 10);
+      const viaOcean = switchTo(switchTo(switchTo(pko5000(), "ocean-ko"), "mystery-royale"), next);
+      expect(viaOcean.rake).toBeCloseTo(0.1, 12);
+    },
+  );
+
   it("ignores a broken remembered split from an old or edited link", () => {
     const ocean = row({
       gameType: "ocean-ko",

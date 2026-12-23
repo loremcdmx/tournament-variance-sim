@@ -40,6 +40,8 @@ type InputProps = {
   onChange: (e: { target: { value: string } }) => void;
   onKeyDown: (e: {
     key: string;
+    metaKey?: boolean;
+    ctrlKey?: boolean;
     preventDefault: () => void;
     currentTarget: { value: string; blur: () => void };
   }) => void;
@@ -140,5 +142,28 @@ describe("cash number fields step from the current value", () => {
     const prevented = field.press("ArrowUp");
     expect(prevented).not.toHaveBeenCalled();
     expect(field.onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("cash number fields and the Enter key", () => {
+  const enter = (modifiers: { metaKey?: boolean; ctrlKey?: boolean }) => {
+    hooks.next = 0;
+    const blur = vi.fn();
+    findInput(NumField({ label: "f", value: 8, onChange: vi.fn() }))!.onKeyDown({
+      key: "Enter",
+      preventDefault: vi.fn(),
+      currentTarget: { value: "8", blur },
+      ...modifiers,
+    });
+    return blur;
+  };
+
+  it("commits on a plain Enter by leaving the field", () => {
+    expect(enter({})).toHaveBeenCalledOnce();
+  });
+
+  it("stays focused on Cmd/Ctrl+Enter, so Run knows where to return the focus", () => {
+    expect(enter({ metaKey: true })).not.toHaveBeenCalled();
+    expect(enter({ ctrlKey: true })).not.toHaveBeenCalled();
   });
 });

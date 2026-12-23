@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { LocaleProvider } from "@/lib/i18n/LocaleProvider";
 import { simulateCash } from "@/lib/sim/cashEngine";
 import { DEFAULT_CASH_INPUT } from "@/lib/sim/cashInput";
-import { TrajectoryChart, TrajectoryToolbar } from "./CashResultsCharts";
+import { TrajectoryChart, TrajectoryToolbar, compactHistValue } from "./CashResultsCharts";
 
 describe("cash trajectory visibility", () => {
   it("renders zero selected runs without a one-run legend", () => {
@@ -38,5 +38,14 @@ describe("cash run-mode picker semantics", () => {
     expect(group.match(/aria-pressed="false"/g)?.length).toBe(2);
     // The money-unit toggle beside it says which unit is on as well: "usd" is pressed.
     expect(markup.match(/aria-pressed="true"/g)?.length).toBe(2);
+  });
+});
+
+describe("cash histogram labels", () => {
+  it("use the decimal separator of the UI language", () => {
+    expect(compactHistValue(6_240, "BB", "ru-RU")).toBe("6,2k");
+    expect(compactHistValue(-1_250_000, "$", "ru-RU")).toBe("−$1,3M");
+    expect(compactHistValue(6_240, "BB", "en-US")).toBe("6.2k");
+    expect(compactHistValue(12_400, "BB", "ru-RU")).toBe("12k");
   });
 });

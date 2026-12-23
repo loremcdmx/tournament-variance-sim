@@ -1147,7 +1147,7 @@ export default function Home() {
                   return (
                     <div
                       key={p.id}
-                      className={`group relative flex flex-col items-start gap-2 border px-4 py-3 text-left transition-all ${
+                      className={`group relative flex min-w-0 flex-col items-start gap-2 border px-4 py-3 text-left transition-all ${
                         active
                           ? "border-[color:var(--color-accent)] bg-[color:var(--color-accent)]/5"
                           : "border-[color:var(--color-border)] bg-[color:var(--color-bg-elev)] hover:border-[color:var(--color-accent)]/60 hover:bg-[color:var(--color-bg-elev-2)]"
@@ -1156,7 +1156,7 @@ export default function Home() {
                       <button
                         type="button"
                         onClick={() => onLoadUserPreset(p)}
-                        className="flex w-full flex-col items-start gap-2 text-left"
+                        className="flex w-full min-w-0 flex-col items-start gap-2 text-left"
                       >
                         <div className="flex w-full items-center justify-between">
                           <span
@@ -1173,7 +1173,7 @@ export default function Home() {
                           </span>
                         </div>
                         <div
-                          className={`text-[13px] font-semibold leading-tight ${
+                          className={`w-full min-w-0 text-[13px] font-semibold leading-tight [overflow-wrap:anywhere] [@media(hover:none)]:pr-9 ${
                             active
                               ? "text-[color:var(--color-accent)]"
                               : "text-[color:var(--color-fg)] group-hover:text-[color:var(--color-accent)]"
@@ -1182,7 +1182,7 @@ export default function Home() {
                           {p.name}
                         </div>
                       </button>
-                      <div className="absolute right-1.5 top-1.5 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                      <div className="absolute right-1.5 top-1.5 flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:bottom-1.5 [@media(hover:none)]:top-auto [@media(hover:none)]:opacity-100">
                         <button
                           type="button"
                           onClick={() => onSharePreset(p)}

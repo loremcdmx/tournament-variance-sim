@@ -1,4 +1,5 @@
 import type { DownsideReportArrays } from "./engineTypes";
+import { MONEY_TIE_TOLERANCE } from "./simNumerics";
 
 export interface DownsideReportState {
   maxEvShortfall: number;
@@ -45,7 +46,7 @@ export function resetDownsideReportState(state: DownsideReportState): void {
 /** Float noise from summing prizes, bounties and cost (a break-even Battle
  * Royale entry can come out as -1.78e-15) must not read as a loss or as a dip
  * below the previous high. Relative to the ticket, so it scales with stakes. */
-export const DOWNSIDE_TIE_TOLERANCE = 1e-9;
+export const DOWNSIDE_TIE_TOLERANCE = MONEY_TIE_TOLERANCE;
 
 /** Observes every entry endpoint; ties with EV / the prior high end a streak.
  * A tie is a difference within `DOWNSIDE_TIE_TOLERANCE * ticket`. No payout or

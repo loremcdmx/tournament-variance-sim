@@ -274,10 +274,10 @@ export function applyGameType(
     }
     return bounty > 0 ? bounty : DEFAULT_BOUNTY_FRACTION;
   };
-  // Ocean converted the player's ticket to GG's 8% fee keeping the total; on
-  // the way out keep the total (it may have been edited) and split it with
-  // the fee the player had before.
-  if (from === "ocean-ko" && next !== "ocean-ko" && isRake(rememberedRake)) {
+  // Ocean and Battle Royale put GG's 8% fee on the ticket; on the way out keep
+  // the total (it may have been edited) and split it with the fee the player
+  // had before.
+  if (fromFixed && !FIXED_SPLIT_GAME_TYPES.has(next) && isRake(rememberedRake)) {
     patch.buyIn = (row.buyIn * (1 + row.rake)) / (1 + rememberedRake);
     patch.rake = rememberedRake;
   }

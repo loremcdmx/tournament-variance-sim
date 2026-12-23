@@ -73,7 +73,7 @@ async function boot(state, viewport = { width: 1440, height: 1000 }) {
   page.on("pageerror", e => issues.push(e.message));
   page.on("console", e => { if (e.type() === "error") issues.push(e.text()); });
   await page.goto(`${baseUrl.replace(/\/$/, "")}/?admin=1`, { waitUntil: "domcontentloaded", timeout: 60000 });
-  await page.getByRole("button", { name: text("mode.tab.cash"), exact: true }).waitFor();
+  await page.getByRole("tab", { name: text("mode.tab.cash"), exact: true }).waitFor();
   await page.getByText(`v${expectedVersion}`, { exact: true }).first().waitFor({ state: "attached" });
   return { page, context, issues };
 }
@@ -181,7 +181,7 @@ try {
     return { originalTournaments: 10, firstClickTournaments: 30, sharedSeedReproduced: true, shared, overflow };
   });
 
-  await check("running-shortcut-does-not-restart", fixture({ samples: 10000 }, [{ ...row, count: 10000 }]), async page => {
+  await check("running-shortcut-does-not-restart", fixture({ samples: 10000 }, [{ ...row, count: 50000 }]), async page => {
     await page.getByRole("button", { name: text("controls.run"), exact: true }).click();
     await page.waitForFunction(() => window.__workerEvents.some(e => e.type === "requested"));
     const stop = page.getByRole("button", { name: new RegExp(`^${text("controls.stop")} `) });
@@ -200,21 +200,21 @@ try {
   });
 
   await check("cash-tabs-and-escape", fixture(), async page => {
-    await page.getByRole("button", { name: text("mode.tab.cash"), exact: true }).click();
+    await page.getByRole("tab", { name: text("mode.tab.cash"), exact: true }).click();
     const bb = page.getByLabel(text("cash.bbSize.label"), { exact: true });
     await bb.fill("0");
     await bb.press("Escape");
     assert.equal(await bb.inputValue(), "1");
     const before = (await workerEvents(page)).length;
     await page.keyboard.press("Control+Enter");
-    await page.getByRole("button", { name: text("cash.run"), exact: true }).click();
+    await page.getByRole("button", { name: new RegExp(`^${text("cash.run")}`) }).click(); // the label ends with a hotkey or a time estimate
     const odds = page.getByText(text("cash.chart.odds.title"));
     await odds.waitFor();
     const heading = page.getByRole("heading", { name: text("cash.section.results.title"), exact: true });
     await heading.waitFor();
     assert.equal((await workerEvents(page)).length, before);
-    await page.getByRole("button", { name: text("mode.tab.mtt"), exact: true }).click();
-    await page.getByRole("button", { name: text("mode.tab.cash"), exact: true }).click();
+    await page.getByRole("tab", { name: text("mode.tab.mtt"), exact: true }).click();
+    await page.getByRole("tab", { name: text("mode.tab.cash"), exact: true }).click();
     assert.equal(await heading.isVisible(), true);
     assert.equal(await odds.isVisible(), true);
     return { bbAfterEscape: await bb.inputValue(), resultSurvivesTabs: true, overflow: await screenshot(page, "cash-retained") };

@@ -105,6 +105,12 @@ describe("minimum bankroll formatting", () => {
       }
     }
   });
+
+  it("keeps the point in buy-ins whatever the UI language, like every other ABI figure", () => {
+    expect(formatMinimumBankroll(1430.8, "abi", 10, "ru-RU")).toBe("143.08 ABI");
+    expect(makeAbiMoney(10).money(591)).toBe("59.1 ABI");
+    expect(formatMinimumBankroll(1430.8, "money", 1, "ru-RU")).toBe("$1\u00a0430,80");
+  });
 });
 
 describe("per-tournament and per-day amounts", () => {

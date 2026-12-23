@@ -366,7 +366,8 @@ function DistributionChartImpl({
       hoverStats.primaryTotal > 0
         ? hoverStats.primaryCum[binIdx] / hoverStats.primaryTotal
         : 0;
-    const isLastBin = binIdx === merged.counts.length - 1;
+    // Seat counts are binned whole, with nothing folded into the last bar.
+    const isLastBin = unitLabel !== "seats" && binIdx === merged.counts.length - 1;
     let overlayShare: number | null = null;
     if (hoverStats.overlayResampled && hoverStats.overlayTotal > 0) {
       overlayShare =

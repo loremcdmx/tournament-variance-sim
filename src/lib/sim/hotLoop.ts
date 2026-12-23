@@ -35,7 +35,7 @@ import {
   sampleStream,
   sampleStreamState,
 } from "./rng";
-import { poissonPTRS } from "./simNumerics";
+import { MONEY_TIE_TOLERANCE, moneyTieEps, poissonPTRS } from "./simNumerics";
 import { createOceanKoScratch, sampleOceanKoBounty } from "./oceanKo";
 import {
   createFirstReturnScratch,
@@ -86,10 +86,6 @@ function makeGauss(rng: () => number): () => number {
 const UNUSED_RNG = () => 0;
 // Exact power of 2 in IEEE-754: `u32 * INV_2_32 === u32 / 4294967296` bit for bit.
 const INV_2_32 = 1 / 4294967296;
-// Scale-aware float tie tolerance (matches `DOWNSIDE_TIE_TOLERANCE` in
-// `downsideReport.ts`) so IEEE-754 summation drift like -3.55e-15 on fractional
-// buy-ins ($3.30, $10.80) does not miss an exact return to the prior peak.
-const RECOVERY_TIE_TOLERANCE = 1e-9;
 
 function nextFromState(st: Uint32Array): number {
   let s0 = st[0] | 0;
@@ -377,8 +373,10 @@ function simulateShardInternal(
   const singleRakebackVal = singleEntry ? singleEntry.rakebackBonusPerBullet : 0;
   const singlePaidCount = singleEntry ? singleEntry.paidCount : 0;
   const singleRowIdx = singleEntry ? singleEntry.rowIdx : 0;
-  const singleRecoveryEps = singleCostVal * RECOVERY_TIE_TOLERANCE;
+  const singleRecoveryEps = singleCostVal * MONEY_TIE_TOLERANCE;
   const needChordFirstReturns = firstReturns === null;
+  // Losing exactly the bankroll is ruin, whichever side the float sum lands on.
+  const ruinLevel = -bankroll + moneyTieEps(compiled.totalBuyIn, N);
 
   for (let s = sStart; s < sEnd; s++) {
     const localS = s - sStart;
@@ -992,7 +990,7 @@ function simulateShardInternal(
       // scale-aware float tie tolerance catches fractional-buy-in sums like
       // $3.30 that land at -3.55e-15 instead of exact 0.
       if (
-        profit >= runningMax - single * RECOVERY_TIE_TOLERANCE &&
+        profit >= runningMax - single * MONEY_TIE_TOLERANCE &&
         ddTroughIdx >= 0 &&
         sampleRecoveryLen < 0
       ) {
@@ -1029,7 +1027,7 @@ function simulateShardInternal(
     }
     }
 
-    const ruined = bankroll > 0 && runningMin <= -bankroll;
+    const ruined = bankroll > 0 && runningMin <= ruinLevel;
 
     // Persist the first `wantHiResPaths` samples' hi-res trajectories, and
     // swap in a new shard-best/worst if this sample breaks the record. New

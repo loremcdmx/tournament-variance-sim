@@ -176,3 +176,20 @@ describe("summary pill caveats", () => {
     expect(text).toContain(escaped(ru("cash.summary.riskOfRuinAsymptotic.tip")));
   });
 });
+
+describe("infinite-horizon figures under winrate uncertainty", () => {
+  const note = ru("cash.results.wrUncertaintyNote").split("{p}")[0];
+
+  it("prints no bankroll and says why when the edge itself is in doubt", () => {
+    const text = render({ wrBb100: 1.5, sdBb100: 100, wrStdErr: 1.5 });
+    expect(text).toContain(escaped(`${note}15,9%`));
+    expect(text).toContain("∞");
+    expect(text).toContain(escaped(ru("cash.summary.riskOfRuinAsymptotic.tip.wrUncertainty")));
+  });
+
+  it("keeps quiet about it when the winrate is taken as known", () => {
+    const text = render({ wrBb100: 1.5, sdBb100: 100, wrStdErr: 0 });
+    expect(text).not.toContain(escaped(note));
+    expect(text).not.toContain(escaped(ru("cash.summary.riskOfRuinAsymptotic.tip.wrUncertainty")));
+  });
+});
