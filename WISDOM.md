@@ -476,7 +476,9 @@ residual coefficient before being band-eligible.
   an open tab is not imported until a reload.
 - An opened share link is not autosaved until the first real edit (`openedLink.ts`):
   the visitor's own saved schedule stays, and the `#s=` hash stays too, so a reload
-  opens the link again. The first edit saves the state and clears the hash together.
+  opens the link again. The first edit saves the state and then clears that link's own
+  hash: a refused write keeps it, a second link pasted into the tab stays, and Back to
+  the edited link clears it again.
   Clearing the hash at load instead makes a reload swap the link for the visitor's own
   state. A new seed and the app's own Battle Royale ITM target are not edits, and a
   field must not write on focus or blur without typing, or a click counts as one. The

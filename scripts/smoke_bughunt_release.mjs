@@ -200,16 +200,42 @@ try {
       await page.keyboard.press("Tab");
       visited++;
     }
+    assert.ok(visited >= 10, `the walk must reach the fields, visited ${visited}`);
     await page.waitForTimeout(600); // three autosave delays: nothing may have been written
     assert.deepEqual(await stored(), { label: "Own", hash: "#s=" }, "looking at a link is not an edit");
     await page.reload();
     await shows("Shared");
-    await label.fill("Edited");
-    await label.blur();
-    await page.waitForFunction(() => location.hash === "" && localStorage.getItem("tvs:state").includes("Edited"));
+    const edit = async name => { await label.fill(name); await label.blur(); };
+    // A refused write keeps the link: it is the only copy left.
+    await page.evaluate(() => {
+      window.__setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = () => { throw new Error("quota"); };
+    });
+    await edit("Refused");
+    await page.getByText(text("notice.storageFailed")).first().waitFor();
+    assert.deepEqual(await stored(), { label: "Own", hash: "#s=" }, "a refused write keeps the link");
+    await page.evaluate(() => { Storage.prototype.setItem = window.__setItem; });
+    // Back to the link after an anchor and an edit: a reload shows the edit.
+    await page.evaluate(() => { location.hash = "main"; });
+    await edit("Edited");
+    await page.waitForFunction(() => localStorage.getItem("tvs:state").includes("Edited"));
+    await page.goBack();
+    await page.waitForFunction(() => location.hash === "");
     await page.reload();
     await shows("Edited");
-    return { visited, ownKeptUntilEdit: true, editsSurviveReload: true };
+    // Another link pasted into the open tab outlives the first edit of this one.
+    const other = "#s=" + compressToEncodedURIComponent(JSON.stringify(fixture({}, [{ ...row, label: "Other" }])));
+    const first = "#s=" + compressToEncodedURIComponent(JSON.stringify(shared));
+    await page.evaluate(hash => { location.hash = hash; }, first);
+    await page.reload();
+    await shows("Shared");
+    await page.evaluate(hash => { location.hash = hash; }, other);
+    await edit("Edited again");
+    await page.waitForFunction(() => localStorage.getItem("tvs:state").includes("Edited again"));
+    await page.reload();
+    await shows("Other");
+    assert.deepEqual(await stored(), { label: "Edited again", hash: "#s=" });
+    return { visited, ownKeptUntilEdit: true, editsSurviveReload: true, refusedWriteKeepsLink: true };
   });
 
   await check("running-shortcut-does-not-restart", fixture({ samples: 10000 }, [{ ...row, count: 50000 }]), async page => {

@@ -196,8 +196,8 @@ function isPureBattleRoyaleSchedule(schedule: TournamentRow[]): boolean {
   );
 }
 
-function clearShareHash(): void {
-  if (!window.location.hash.startsWith("#s=")) return;
+function dropShareHash(hash: string): void {
+  if (!hash || window.location.hash !== hash) return;
   window.history.replaceState(null, "", window.location.pathname + window.location.search);
 }
 
@@ -212,8 +212,8 @@ export default function Home() {
   const [oceanVisited, setOceanVisited] = useState(false);
   const [cashVisited, setCashVisited] = useState(false);
   const initialStateLoadedRef = useRef(false);
-  /** Fingerprint of the opened share link until the visitor edits it. */
-  const openedLinkRef = useRef<string | null>(null);
+  /** The share link this page opened, and whether the visitor has edited it. */
+  const openedLinkRef = useRef<{ hash: string; key: string; edited: boolean } | null>(null);
   const [activeScenarioId, setActiveScenarioId] = useState<string | null>(null);
   const [shareLinkInvalid, setShareLinkInvalid] = useState(false);
   const [storageNotice, setStorageNotice] = useState<StorageNotice>("ok");
@@ -297,13 +297,14 @@ export default function Home() {
     // A link that failed to decode must not sit in the address bar looking like
     // the state on screen and get re-shared. A good one stays until the first
     // edit (see the autosave), so a reload still opens it.
-    if (share.kind === "invalid") clearShareHash();
+    if (share.kind === "invalid") dropShareHash(window.location.hash);
     const fromUrl = share.kind === "state" ? share.state : null;
     if (fromUrl) {
-      openedLinkRef.current = openedLinkKey(fromUrl.schedule, {
-        ...initialControls,
-        ...fromUrl.controls,
-      });
+      openedLinkRef.current = {
+        hash: window.location.hash,
+        key: openedLinkKey(fromUrl.schedule, { ...initialControls, ...fromUrl.controls }),
+        edited: false,
+      };
     }
     const fromLocal = fromUrl ?? loadLocal();
     // Fresh random seed on every mount — users shouldn't see a pinned
@@ -334,21 +335,36 @@ export default function Home() {
     const timeoutId = window.setTimeout(() => {
       // A link that was only looked at must not replace the visitor's own saved
       // schedule. From the first edit on it is theirs: it is saved, and the hash
-      // goes, or a reload would bring the link back over the edits.
-      if (openedLinkRef.current !== null) {
-        if (
-          isOpenedLinkUntouched(openedLinkRef.current, schedule, controls, brItmReplacedRef.current)
-        ) {
-          return;
-        }
-        openedLinkRef.current = null;
-        clearShareHash();
+      // goes, or a reload would bring the link back over the edits. A refused
+      // write keeps the hash, the only copy left.
+      const link = openedLinkRef.current;
+      if (
+        link &&
+        !link.edited &&
+        isOpenedLinkUntouched(link.key, schedule, controls, brItmReplacedRef.current)
+      ) {
+        return;
       }
       const saved = saveLocal({ v: PERSISTED_STATE_VERSION, schedule, controls });
+      if (link && saved) {
+        link.edited = true;
+        dropShareHash(link.hash);
+      }
       setStorageNotice((prev) => nextStorageNotice(prev, saved));
     }, 200);
     return () => window.clearTimeout(timeoutId);
   }, [schedule, controls, hydrated]);
+
+  // Following a page anchor leaves the link one history entry behind. Back to it
+  // after an edit must not let a reload reopen the link over the saved edits.
+  useEffect(() => {
+    const onHashChange = () => {
+      const link = openedLinkRef.current;
+      if (link?.edited) dropShareHash(link.hash);
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
 
   useEffect(() => {
     const wasPureBattleRoyale = prevPureBattleRoyaleRef.current;
