@@ -238,6 +238,104 @@ try {
     return { visited, ownKeptUntilEdit: true, editsSurviveReload: true, refusedWriteKeepsLink: true };
   });
 
+  await check("tournament-link-opens-its-tab", fixture(), async page => {
+    const tab = key => page.getByRole("tab", { name: text(key), exact: true, selected: true });
+    const mode = () => page.evaluate(() => localStorage.getItem("tvs:mode"));
+    const shows = name => page.waitForFunction(name =>
+      document.querySelector('[id^="schedule-row-"] input[type="text"]')?.value === name, name);
+    const root = `${baseUrl.replace(/\/$/, "")}/`;
+    await page.evaluate(() => localStorage.setItem("tvs:mode", "cash"));
+    await page.goto(`${root}#s=broken`);
+    await page.getByText(text("notice.shareLinkInvalid"), { exact: true }).waitFor();
+    await tab("mode.tab.cash").waitFor();
+    assert.equal(await mode(), "cash", "a broken link does not switch the tab");
+    const shared = fixture({}, [{ ...row, label: "Shared" }]);
+    await page.goto(`${root}?from=smoke#s=${compressToEncodedURIComponent(JSON.stringify(shared))}`);
+    await tab("mode.tab.mtt").waitFor();
+    const label = page.locator('[id^="schedule-row-"] input[type="text"]').first();
+    await shows("Shared");
+    await label.fill("Edited");
+    await label.blur();
+    await page.waitForFunction(() => location.hash === "" && localStorage.getItem("tvs:state").includes("Edited"));
+    await page.reload();
+    await tab("mode.tab.mtt").waitFor();
+    await shows("Edited");
+    return { brokenLinkKeepsTab: true, tabAfterOpen: "mtt", editVisibleAfterReload: true };
+  });
+
+  await check("cash-link-keeps-own-settings", fixture(), async page => {
+    const rake = { enabled: true, contributedRakeBb100: 8, advertisedRbPct: 30, pvi: 0.35 };
+    const shared = { type: "cash", wrBb100: 5, sdBb100: 100, hands: 77777, nSimulations: 100, bbSize: 0.25,
+      rake: { ...rake, enabled: false }, hoursBlock: { handsPerHour: 333 }, baseSeed: 777, stakes: [
+        { label: "NL25", wrBb100: 4.3, sdBb100: 91, bbSize: 0.25, handShare: 0.7, rake },
+        { wrBb100: 1.1, sdBb100: 110, bbSize: 0.5, handShare: 0.2, rake }] };
+    const stored = () => page.evaluate(() => ({
+      input: localStorage.getItem("tvs:cash-input"), hash: location.hash.slice(0, 3) }));
+    const hands = page.getByRole("spinbutton", { name: text("cash.hands.label") }).first();
+    const shows = async value => {
+      await hands.waitFor();
+      await page.waitForFunction(value => [...document.querySelectorAll('main input[type="number"]')]
+        .some(el => el.value === value), value);
+      assert.equal(await hands.inputValue(), value);
+    };
+    const own = (await stored()).input;
+    assert.equal(JSON.parse(own).hands, 10000);
+    await page.goto(`${baseUrl.replace(/\/$/, "")}/#c=${compressToEncodedURIComponent(JSON.stringify(shared))}`);
+    await shows("77777");
+    let visited = 0;
+    for (const field of await page.locator("main input:not([type=checkbox]), main select").all()) {
+      if (!(await field.isVisible()) || !(await field.isEnabled())) continue;
+      await field.click();
+      await page.keyboard.press("Tab");
+      visited++;
+    }
+    assert.ok(visited >= 10, `the walk must reach the fields, visited ${visited}`);
+    await page.getByRole("button", { name: "↻", exact: true }).click();
+    await page.getByRole("button", { name: new RegExp(`^${text("cash.run")}`) }).click();
+    await page.getByText(text("cash.chart.odds.title")).waitFor();
+    assert.deepEqual(await stored(), { input: own, hash: "#c=" }, "a look, a new seed and a run are not edits");
+    await page.reload();
+    await shows("77777");
+    assert.deepEqual(await stored(), { input: own, hash: "#c=" }, "a reload opens the link again");
+    const edit = async value => { await hands.fill(value); await hands.blur(); };
+    // A refused write keeps the link: it is the only copy left.
+    await page.evaluate(() => {
+      window.__setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = () => { throw new Error("quota"); };
+    });
+    await edit("44444");
+    await page.getByText(text("notice.storageFailed")).first().waitFor();
+    assert.deepEqual(await stored(), { input: own, hash: "#c=" }, "a refused write keeps the link");
+    await page.evaluate(() => { Storage.prototype.setItem = window.__setItem; });
+    // Back to the link after an anchor and an edit: a reload shows the edit.
+    await page.evaluate(() => { location.hash = "main"; });
+    await edit("55555");
+    const edited = JSON.parse((await stored()).input);
+    assert.equal(edited.hands, 55555);
+    assert.equal(edited.stakes[0].label, "NL25");
+    await page.goBack();
+    await page.waitForFunction(() => location.hash === "");
+    await page.reload();
+    await shows("55555");
+    // Another link pasted into the open tab outlives the first edit of this one.
+    const link = hands => "#c=" + compressToEncodedURIComponent(JSON.stringify({ ...shared, hands }));
+    await page.evaluate(hash => { location.hash = hash; }, link(77777));
+    await page.reload();
+    await shows("77777");
+    await page.evaluate(hash => { location.hash = hash; }, link(66666));
+    await edit("33333");
+    assert.equal(JSON.parse((await stored()).input).hands, 33333);
+    await page.reload();
+    await shows("66666");
+    assert.equal(JSON.parse((await stored()).input).hands, 33333);
+    // The plain case: the first edit clears the hash at once.
+    await edit("22222");
+    assert.equal((await stored()).hash, "");
+    await page.reload();
+    await shows("22222");
+    return { visited, ownKeptUntilEdit: true, editsSurviveReload: true, refusedWriteKeepsLink: true };
+  });
+
   await check("running-shortcut-does-not-restart", fixture({ samples: 10000 }, [{ ...row, count: 50000 }]), async page => {
     await page.getByRole("button", { name: text("controls.run"), exact: true }).click();
     await page.waitForFunction(() => window.__workerEvents.some(e => e.type === "requested"));

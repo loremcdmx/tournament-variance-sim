@@ -16,6 +16,7 @@ import { numberLocaleTag } from "@/lib/i18n/numberLocale";
 import { normalizeNumericDraft } from "@/lib/ui/numberDraft";
 import { blurFocusedField, restoreFocusedField } from "@/lib/ui/blurFocusedField";
 import { formatDuration, formatRoughDuration } from "@/lib/ui/durationFormat";
+import { dropShareHash, openedCashLinkKey, type OpenedLink } from "@/lib/ui/openedLink";
 import { nextStorageNotice, type StorageNotice } from "@/lib/ui/storageNotice";
 import { useLocalStorageState } from "@/lib/ui/useLocalStorageState";
 import {
@@ -123,8 +124,19 @@ export const CashApp = memo(function CashApp({
   const { locale, t } = useLocale();
   const fmt = useCashFormat();
   const [storageNotice, setStorageNotice] = useState<StorageNotice>("ok");
+  /** The share link this tab opened, and whether the visitor has edited it. */
+  const openedLinkRef = useRef<OpenedLink | null>(null);
   const saveInput = useCallback((next: CashInput) => {
+    // Same rule as the tournament autosave in `page.tsx`: a link that was only
+    // looked at is not saved. The first edit is, and the hash goes once the
+    // write is in; a refused write keeps it, the only copy left.
+    const link = openedLinkRef.current;
+    if (link && !link.edited && link.key === openedCashLinkKey(next)) return;
     const ok = saveInputToStorage(next);
+    if (link && ok) {
+      link.edited = true;
+      dropShareHash(link.hash);
+    }
     setStorageNotice((prev) => nextStorageNotice(prev, ok));
   }, []);
 
@@ -173,20 +185,29 @@ export const CashApp = memo(function CashApp({
     if (hashConsumedRef.current) return;
     hashConsumedRef.current = true;
     const share = loadCashFromUrlHash();
-    if (share.kind !== "none") {
-      window.history.replaceState(
-        null,
-        "",
-        window.location.pathname + window.location.search,
-      );
-    }
     if (share.kind === "invalid") {
+      dropShareHash(window.location.hash);
       startTransition(() => setShareLinkInvalid(true));
     } else if (share.kind === "state") {
+      openedLinkRef.current = {
+        hash: window.location.hash,
+        key: openedCashLinkKey(share.state),
+        edited: false,
+      };
       setInput(share.state);
       startTransition(() => setActiveScenarioId(null));
     }
   }, [setInput]);
+
+  // Back to an edited link after a page anchor, as in `page.tsx`.
+  useEffect(() => {
+    const onHashChange = () => {
+      const link = openedLinkRef.current;
+      if (link?.edited) dropShareHash(link.hash);
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
 
   // Settled-state Run: blur the focused field first, then fire the run after
   // React has rendered any pending draft commit (mirrors MTT `page.tsx`).
