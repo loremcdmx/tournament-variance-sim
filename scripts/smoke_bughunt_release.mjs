@@ -5,7 +5,7 @@ import { chromium } from "playwright";
 import lzString from "lz-string";
 import dictionary from "../src/lib/i18n/dict.ts";
 const { DICT } = dictionary;
-const { decompressFromEncodedURIComponent } = lzString;
+const { compressToEncodedURIComponent, decompressFromEncodedURIComponent } = lzString;
 
 const baseUrl = process.env.SMOKE_BASE_URL ?? "http://127.0.0.1:3468";
 const expectedVersion = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
@@ -179,6 +179,63 @@ try {
     assert.equal((await workerEvents(page)).find(e => e.type === "completed").mean,
       before.find(e => e.type === "completed").mean, "shared run reproduces the same numeric result");
     return { originalTournaments: 10, firstClickTournaments: 30, sharedSeedReproduced: true, shared, overflow };
+  });
+
+  await check("share-link-keeps-own-schedule", fixture({}, [{ ...row, label: "Own" }]), async page => {
+    const shared = fixture({ bankroll: 500, seed: 777, itmGlobalEnabled: false, itmGlobalPct: 18.7 },
+      [{ ...row, label: "Shared", players: 18, buyIn: 0.2315, rake: 0.08, gameType: "mystery-royale",
+        payoutStructure: "battle-royale", bountyFraction: 0.45, mysteryBountyVariance: 1.8 }]);
+    const stored = () => page.evaluate(() => ({
+      label: JSON.parse(localStorage.getItem("tvs:state")).schedule[0].label, hash: location.hash.slice(0, 3) }));
+    const label = page.locator('[id^="schedule-row-"] input[type="text"]').first();
+    const shows = name => page.waitForFunction(name =>
+      document.querySelector('[id^="schedule-row-"] input[type="text"]')?.value === name, name);
+    await page.goto(`${baseUrl.replace(/\/$/, "")}/#s=${compressToEncodedURIComponent(JSON.stringify(shared))}`);
+    await shows("Shared");
+    const fields = page.locator("main input:not([type=file]):not([type=checkbox]), main select");
+    let visited = 0;
+    for (const field of await fields.all()) {
+      if (!(await field.isVisible()) || !(await field.isEnabled())) continue;
+      await field.focus();
+      await page.keyboard.press("Tab");
+      visited++;
+    }
+    assert.ok(visited >= 10, `the walk must reach the fields, visited ${visited}`);
+    await page.waitForTimeout(600); // three autosave delays: nothing may have been written
+    assert.deepEqual(await stored(), { label: "Own", hash: "#s=" }, "looking at a link is not an edit");
+    await page.reload();
+    await shows("Shared");
+    const edit = async name => { await label.fill(name); await label.blur(); };
+    // A refused write keeps the link: it is the only copy left.
+    await page.evaluate(() => {
+      window.__setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = () => { throw new Error("quota"); };
+    });
+    await edit("Refused");
+    await page.getByText(text("notice.storageFailed")).first().waitFor();
+    assert.deepEqual(await stored(), { label: "Own", hash: "#s=" }, "a refused write keeps the link");
+    await page.evaluate(() => { Storage.prototype.setItem = window.__setItem; });
+    // Back to the link after an anchor and an edit: a reload shows the edit.
+    await page.evaluate(() => { location.hash = "main"; });
+    await edit("Edited");
+    await page.waitForFunction(() => localStorage.getItem("tvs:state").includes("Edited"));
+    await page.goBack();
+    await page.waitForFunction(() => location.hash === "");
+    await page.reload();
+    await shows("Edited");
+    // Another link pasted into the open tab outlives the first edit of this one.
+    const other = "#s=" + compressToEncodedURIComponent(JSON.stringify(fixture({}, [{ ...row, label: "Other" }])));
+    const first = "#s=" + compressToEncodedURIComponent(JSON.stringify(shared));
+    await page.evaluate(hash => { location.hash = hash; }, first);
+    await page.reload();
+    await shows("Shared");
+    await page.evaluate(hash => { location.hash = hash; }, other);
+    await edit("Edited again");
+    await page.waitForFunction(() => localStorage.getItem("tvs:state").includes("Edited again"));
+    await page.reload();
+    await shows("Other");
+    assert.deepEqual(await stored(), { label: "Edited again", hash: "#s=" });
+    return { visited, ownKeptUntilEdit: true, editsSurviveReload: true, refusedWriteKeepsLink: true };
   });
 
   await check("running-shortcut-does-not-restart", fixture({ samples: 10000 }, [{ ...row, count: 50000 }]), async page => {

@@ -79,6 +79,9 @@ internal scripts, and other low-signal maintenance are intentionally omitted.
 - Long schedules: the page freezes for about half as long when a run finishes or
   hidden jackpots are switched back on, and following the cursor over the runs
   chart costs about a third less.
+- Opening someone's share link no longer replaces your own saved schedule. The link
+  used to be saved over it at once. It is now saved only when you change something,
+  and until then a reload opens the link again.
 
 ### Audit of 19 November 2026
 
