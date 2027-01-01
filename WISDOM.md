@@ -483,6 +483,16 @@ residual coefficient before being band-eligible.
   state. A new seed and the app's own Battle Royale ITM target are not edits, and a
   field must not write on focus or blur without typing, or a click counts as one. The
   smoke case `share-link-keeps-own-schedule` walks the fields.
+- Cash links (`#c=`) follow the same rule, the refused write, the second link and Back
+  included, but the cash tab saves inside `setInput`, and its number fields and Run write
+  unchanged values back on every blur and run. So the save compares contents
+  (`openedCashLinkKey`, what the inputs would reload as, seed left out); "setInput was
+  called" is not an edit. The smoke case `cash-link-keeps-own-settings` clicks through
+  every field, takes a new seed and runs before it checks the storage.
+- Opening a link switches to its tab, and that is saved as the visitor's `tvs:mode` at
+  once, for both kinds: the hash goes with the first edit, so with the old tab still
+  stored a reload would hide the edited state. A `#s=` link that does not decode leaves
+  the tab alone; a broken `#c=` opens the cash tab, which carries its notice.
 - There is no schedule CSV export here, only the import. The export button, and the
   bugs reported against it (lost bounty share and ITM, labels run as formulas), belong
   to the funfarm.pro and FF Study copies. This import refuses their 7-8 column rows

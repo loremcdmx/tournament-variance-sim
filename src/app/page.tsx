@@ -83,7 +83,12 @@ import {
   holdsBrItmTarget,
   type ItmTargetControls,
 } from "@/lib/ui/brItmDefault";
-import { isOpenedLinkUntouched, openedLinkKey } from "@/lib/ui/openedLink";
+import {
+  dropShareHash,
+  isOpenedLinkUntouched,
+  openedLinkKey,
+  type OpenedLink,
+} from "@/lib/ui/openedLink";
 
 function LoadingPanel() {
   const t = useT();
@@ -196,11 +201,6 @@ function isPureBattleRoyaleSchedule(schedule: TournamentRow[]): boolean {
   );
 }
 
-function dropShareHash(hash: string): void {
-  if (!hash || window.location.hash !== hash) return;
-  window.history.replaceState(null, "", window.location.pathname + window.location.search);
-}
-
 export default function Home() {
   const t = useT();
   const { locale } = useLocale();
@@ -213,7 +213,7 @@ export default function Home() {
   const [cashVisited, setCashVisited] = useState(false);
   const initialStateLoadedRef = useRef(false);
   /** The share link this page opened, and whether the visitor has edited it. */
-  const openedLinkRef = useRef<{ hash: string; key: string; edited: boolean } | null>(null);
+  const openedLinkRef = useRef<OpenedLink | null>(null);
   const [activeScenarioId, setActiveScenarioId] = useState<string | null>(null);
   const [shareLinkInvalid, setShareLinkInvalid] = useState(false);
   const [storageNotice, setStorageNotice] = useState<StorageNotice>("ok");
@@ -300,6 +300,9 @@ export default function Home() {
     if (share.kind === "invalid") dropShareHash(window.location.hash);
     const fromUrl = share.kind === "state" ? share.state : null;
     if (fromUrl) {
+      // Remembered as the visitor's tab, as for a cash link: the hash goes with
+      // the first edit, and a reload must still land on the edited schedule.
+      setMode("mtt");
       openedLinkRef.current = {
         hash: window.location.hash,
         key: openedLinkKey(fromUrl.schedule, { ...initialControls, ...fromUrl.controls }),

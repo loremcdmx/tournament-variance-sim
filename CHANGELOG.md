@@ -82,6 +82,10 @@ internal scripts, and other low-signal maintenance are intentionally omitted.
 - Opening someone's share link no longer replaces your own saved schedule. The link
   used to be saved over it at once. It is now saved only when you change something,
   and until then a reload opens the link again.
+- The same goes for cash links: your own cash inputs stay until you change something
+  in the opened ones. Clicking through the fields, a new seed or a run is not a change.
+- A tournament link opens on the tournament tab. If you had last used the cash tab, the
+  link used to open there, with its schedule out of sight.
 
 ### Audit of 19 November 2026
 
