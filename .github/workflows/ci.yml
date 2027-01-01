@@ -48,3 +48,22 @@ jobs:
         # Next 16.3.4's Turbopack font resolver fails on the Fraunces query.
         # Use the same full production bundler verified by local release checks.
         run: npm run build -- --webpack
+
+  secret-scan:
+    name: secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Run gitleaks on diff
+        run: |
+          GITLEAKS_VER="8.24.2"
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VER}/gitleaks_${GITLEAKS_VER}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            /tmp/gitleaks git --no-banner --redact --log-opts="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+          else
+            /tmp/gitleaks git --no-banner --redact --log-opts="HEAD~1..HEAD"
+          fi
